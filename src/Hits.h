@@ -1,0 +1,48 @@
+#pragma once
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// Hits on the lab's actor, run through SCISSORS' own blood code (Blood.cpp):
+// it finds the hit's place on the skin, plans its wound, and its game-thread
+// update opens, soaks and marks it. The lab describes each hit where the game
+// reads it from the engine.
+//
+// The SCISSORS modules that blood calls and the lab does not run yet (the
+// game's decals, body runs, pools, world stains, weapon blood, body cuts) are
+// answered here: what they were asked is counted for the report, and nothing
+// of them is drawn.
+namespace gore::hits {
+    // A hit as the game's hit data describes one. point: where it struck
+    // (on or just outside the skin); velocity: the round's or the blow's
+    // travel, game units a second; normal: out of the body there.
+    struct Described {
+        std::string cause{"ballistic"};     // one of SCISSORS' causes (blood::kCauses)
+        std::array<float,3> point{},velocity{},normal{};
+        float damage{30.0f};                // health damage, which sizes the blood
+        float range{};                      // from the attacker across the ground, game units (0: unknown)
+        std::string spot{"torso"};          // torso, head or limb: the body part the engine names
+        bool handgun{};
+        // The round, when the calibre registry knows it: diameter in inches, energy in ft lb.
+        bool roundKnown{};float diameter{},energy{};
+        float age{};                        // seconds ago
+    };
+    // What SCISSORS made of it.
+    struct Outcome {
+        bool wound{};                       // false: it leaves no wound and no blood
+        std::string family,spray;           // the wound art family and spatter kind planned
+        bool onSkin{},exits{},grazes{},stays{};
+        std::array<float,3> point{},exit{};
+    };
+    // Once, before the first hit.
+    void start();
+    // One hit, then the update that lays it. clock: the lab's paint clock setter (seconds ago -> laid then).
+    Outcome strike(const Described& hit);
+    // What the modules the lab does not run were asked since start.
+    struct Asked {
+        std::uint32_t decals{},runs{},poolWounds{},worldStains{},bodyCuts{},goreInsides{},weaponWounds{};
+        float poolVolume{};
+    };
+    [[nodiscard]] Asked asked();
+}

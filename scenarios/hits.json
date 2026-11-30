@@ -1,0 +1,33 @@
+{
+  // Whole hits, as the game hands them to SCISSORS: each finds its skin, takes
+  // its wound plan and lays what a hit of that kind lays.
+  "actor": "../local/cooked/MaleNude.actor.json",
+  "flesh": {"meat": "../local/data/Textures/Gore/MeatcapGore01_d.DDS", "collar": "../local/data/Textures/Gore/MeatCollar01_d.DDS"},
+  "size": [1024, 1024],
+  "views": ["lit", "albedo"],
+  "cameras": [
+    {"name": "front", "yaw": 0, "pitch": 5, "distance": 240},
+    {"name": "torso", "target": [0, 0, 98], "yaw": 15, "pitch": 5, "distance": 75},
+    {"name": "back", "target": [0, 0, 98], "yaw": 180, "pitch": 5, "distance": 75},
+    {"name": "head", "target": [0, 0, 119], "yaw": -20, "pitch": 5, "distance": 42}
+  ],
+  "paint": [
+    // A 10mm pistol round into the left chest.
+    {"type": "hit", "cause": "ballistic", "handgun": true, "from": [-6, 100, 104], "toward": [0, -1, 0], "speed": 370, "damage": 25, "range": 400,
+      "round": {"diameter": 0.40, "energy": 500}, "age": 4},
+    // A .308 rifle round through the belly.
+    {"type": "hit", "cause": "ballistic", "from": [4, 100, 90], "toward": [0.05, -1, 0], "speed": 830, "damage": 70, "range": 900,
+      "round": {"diameter": 0.308, "energy": 2600}, "age": 4},
+    // Three pellets of a shotgun shell on the right chest.
+    {"type": "hit", "cause": "shotgun", "from": [7, 100, 106], "toward": [0, -1, 0], "speed": 400, "damage": 12, "range": 300, "round": {"diameter": 0.729, "energy": 1900}, "age": 4},
+    {"type": "hit", "cause": "shotgun", "from": [9, 100, 103.5], "toward": [0, -1, 0], "speed": 400, "damage": 12, "range": 300, "round": {"diameter": 0.729, "energy": 1900}, "age": 4},
+    {"type": "hit", "cause": "shotgun", "from": [6, 100, 102], "toward": [0, -1, 0], "speed": 400, "damage": 12, "range": 300, "round": {"diameter": 0.729, "energy": 1900}, "age": 4},
+    // A laser on the left shoulder.
+    {"type": "hit", "cause": "laser", "from": [-13, 100, 110], "toward": [0, -1, 0], "speed": 2000, "damage": 30, "range": 600, "age": 4},
+    // A bat across the right cheek, as an NPC's blow arrives.
+    {"type": "hit", "cause": "blunt", "spot": "head", "from": [30, 60, 120], "toward": [-0.5, -1, 0], "speed": 4, "damage": 30, "range": 80, "age": 4},
+    // A rifle round into the forehead.
+    {"type": "hit", "cause": "ballistic", "spot": "head", "from": [-1.2, 100, 126], "toward": [0, -1, 0], "speed": 830, "damage": 90, "range": 900,
+      "round": {"diameter": 0.308, "energy": 2600}, "age": 4}
+  ]
+}

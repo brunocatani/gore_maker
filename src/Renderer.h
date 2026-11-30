@@ -37,6 +37,8 @@ namespace gore {
         float radius{},strength{1.0f},age{};
         float radiusSide{},depth{},ragged{};std::uint32_t profile{};
     };
+    // The paint clock: what SCISSORS lays from now on was laid this many seconds ago.
+    void laidAgo(float seconds);
     enum class View : std::uint32_t {Lit,Albedo,Normal,Gloss,Specular};
     class Renderer {
     public:

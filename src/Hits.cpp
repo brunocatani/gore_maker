@@ -1,0 +1,142 @@
+#include "Hits.h"
+#include "Engine.h"
+#include "EngineTypes.h"
+#include "Renderer.h"
+#include <ActorHits.h>
+#include <Blood.h>
+#include <BloodHit.h>
+#include <BloodPools.h>
+#include <BodyCuts.h>
+#include <BodyRuns.h>
+#include <DeathVoices.h>
+#include <GoreInsides.h>
+#include <VanillaBlood.h>
+#include <WeaponBlood.h>
+#include <WorldPaint.h>
+#include <cstring>
+#include <stdexcept>
+
+namespace gore::hits {
+    namespace {
+        // The lab's actor, as SCISSORS names an actor: by form ID.
+        constexpr std::uint32_t kActorForm=1;
+        // The one round the hit being struck fires, under an ammunition form of the lab's own.
+        constexpr std::uint32_t kRoundForm=0x00F00001;
+        bool roundKnown{};float roundDiameter{},roundEnergy{};
+        Asked counts{};
+        bool started{};
+        // The world round him, as ROCK answers blood's question about it: no
+        // surface anywhere yet, so every drop flies until it is gone.
+        rock::api::Status ROCK_CALL emptyWorld(rock::api::OwnerToken,const rock::api::collision::SurfaceTrianglesRequest*,rock::api::collision::SurfaceTriangle*,
+            std::uint32_t,rock::api::collision::SurfaceTrianglesResult* result) noexcept {
+            if(result)*result={};
+            return rock::api::Status::Ok;
+        }
+    }
+    void start() {
+        if(started)return;
+        if(!scissors::blood::install())throw std::runtime_error("SCISSORS' blood did not install");
+        scissors::blood::enable(true);
+        started=true;
+    }
+    Outcome strike(const Described& d) {
+        namespace blood=scissors::blood;
+        if(!started)throw std::runtime_error("hits::start was not called");
+        blood::Hit hit{};
+        hit.point={d.point[0],d.point[1],d.point[2]};hit.velocity={d.velocity[0],d.velocity[1],d.velocity[2]};
+        // As the hit thread reads a native hit (BloodEngine.cpp): the impact's normal, else back along the travel.
+        const blood::Vec normal{d.normal[0],d.normal[1],d.normal[2]};
+        if(!blood::unit(normal,hit.outward)&&!blood::unit(blood::mul(hit.velocity,-1.0f),hit.outward))hit.outward={0.0f,0.0f,1.0f};
+        hit.cause=blood::Cause::None;
+        for(std::size_t i=0;i<std::size(blood::kCauses);++i)if(d.cause==blood::kCauses[i])hit.cause=static_cast<blood::Cause>(i);
+        if(hit.cause==blood::Cause::None)throw std::runtime_error("unknown cause '"+d.cause+"'");
+        hit.target=kActorForm;hit.humanHead=true;
+        hit.damage=d.damage;hit.range=d.range;hit.handgun=d.handgun;
+        hit.spot=d.spot=="head"?blood::Spot::Head:d.spot=="limb"?blood::Spot::Limb:blood::Spot::Torso;
+        roundKnown=d.roundKnown;roundDiameter=d.diameter;roundEnergy=d.energy;
+        hit.ammo=d.roundKnown?kRoundForm:0u;
+
+        Outcome out{};
+        gore::laidAgo(d.age);
+        {
+            // One hit crosses his skin for the wound's place and again for what it lays, as on the hit thread.
+            const scissors::decals::SkinSession posedOnce;
+            static blood::Random random{0x6C8E9CF5u};
+            out.wound=blood::struck(engine::actor(),hit,nullptr,random);
+        }
+        out.family=blood::art::kFamilyNames[static_cast<std::size_t>(hit.plan.family)];
+        out.spray=blood::kSprays[static_cast<std::size_t>(hit.plan.spray)];
+        out.onSkin=hit.skin;out.exits=hit.exits;out.grazes=hit.grazes;out.stays=hit.stays;
+        out.point={hit.point.x,hit.point.y,hit.point.z};out.exit={hit.exit.x,hit.exit.y,hit.exit.z};
+        // The game thread's turn: the queued hit opens, soaks and marks.
+        static rock::api::collision::Api world{};
+        world.queryWorldSurfaceTriangles=emptyWorld;
+        scissors::Services services{};
+        services.collision=&world;
+        const rock::api::core::Snapshot frame{};
+        blood::update(services,frame);
+        gore::laidAgo(0.0f);
+        return out;
+    }
+    Asked asked() {
+        Asked out=counts;
+        out.decals=static_cast<std::uint32_t>(engine::placed().size());
+        return out;
+    }
+}
+
+// What blood asks the engine (BloodHit.h), answered for the lab's actor.
+namespace scissors::blood::host {
+    RE::NiAVObject* skinOf(RE::Actor&) {return gore::engine::root();}
+    RE::TESObjectCELL* cellOf(RE::Actor&) {return gore::engine::cell();}
+    RE::Actor* actorOf(std::uint32_t form) {return woundable(form);}
+    RE::Actor* woundable(std::uint32_t form) {return form==gore::hits::kActorForm?&gore::engine::actor():nullptr;}
+    bool dead(RE::Actor&) {return false;}
+    bool player(RE::Actor&) {return false;}
+    bool bloodless(RE::Actor&) {return false;}
+    bool round(std::uint32_t ammoForm,float& diameter,float& energy) {
+        if(ammoForm!=gore::hits::kRoundForm||!gore::hits::roundKnown)return false;
+        diameter=gore::hits::roundDiameter;energy=gore::hits::roundEnergy;return true;
+    }
+    // The wound art's texture sets are the game's forms: none here, and the decals that would take them are only recorded.
+    bool artReady() {return true;}
+    RE::BGSTextureSet* art(std::size_t,std::uint32_t) {return nullptr;}
+    // Native hits are the game's; the lab describes its own (hits::strike).
+    bool read(RE::Actor&,RE::HitData&,float,Random&,Hit&,native_melee::Submitted&) {return false;}
+}
+
+// The modules blood calls that the lab does not run yet: counted, not drawn.
+namespace scissors {
+    namespace actor_hits {bool installed() noexcept {return true;}}
+    namespace death_voices {Voice verdict(std::uint32_t) noexcept {return Voice::Undecided;}}
+    namespace vanilla_blood {std::size_t sample(std::span<Particle>) noexcept {return 0;}}
+    namespace blood_pools {
+        bool install() noexcept {return true;}
+        void wounded(RE::Actor&,const RE::NiPoint3&,float volume) noexcept {++gore::hits::counts.poolWounds;gore::hits::counts.poolVolume+=volume;}
+        void severed(RE::Actor&,const RE::NiPoint3&) noexcept {}
+        void update(Services&,const rock::api::core::Snapshot&,std::uint32_t&,bool) noexcept {}
+        void clearSession() noexcept {}
+        void drawDrops(std::span<const AirborneDrop>) noexcept {}
+    }
+    namespace body_runs {
+        bool start(RE::Actor&,const RE::NiPoint3&,float,std::uint32_t) noexcept {++gore::hits::counts.runs;return false;}
+        std::size_t update(float,Fall*,std::size_t) noexcept {return 0;}
+        void clear() noexcept {}
+    }
+    namespace body_cuts {
+        void cut(RE::Actor&,const RE::NiPoint3&,const RE::NiPoint3&,float) noexcept {++gore::hits::counts.bodyCuts;}
+        void update() noexcept {}
+        void clearSession() noexcept {}
+    }
+    namespace gore_insides {void open(RE::Actor&,const RE::NiPoint3&,const RE::NiPoint3&,float) noexcept {++gore::hits::counts.goreInsides;}}
+    namespace weapon_blood {
+        void wounded(const Wound&) noexcept {++gore::hits::counts.weaponWounds;}
+        void update(Services&) noexcept {}
+        void clearSession() noexcept {}
+    }
+    namespace world_paint {
+        void stain(const RE::NiPoint3&,const RE::NiPoint3&,const RE::NiPoint3&,float,float,std::uint16_t) noexcept {++gore::hits::counts.worldStains;}
+        void publish() noexcept {}
+        void clearSession() noexcept {}
+    }
+}

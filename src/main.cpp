@@ -1,4 +1,6 @@
 #include "Actor.h"
+#include "Crash.h"
+#include "Hits.h"
 #include "Images.h"
 #include "Renderer.h"
 #include "Skin.h"
@@ -53,6 +55,7 @@ namespace {
         const auto size=scenario.value("size",std::vector<std::uint32_t>{1024,1024});
         gore::Renderer renderer(size.at(0),size.at(1),software);
         renderer.load(actor);
+        gore::hits::start();
         if(scenario.contains("flesh")) {
             const auto& flesh=scenario.at("flesh");
             renderer.flesh(scenarioPath.parent_path()/flesh.at("meat").get<std::string>(),scenarioPath.parent_path()/flesh.at("collar").get<std::string>());
@@ -64,12 +67,36 @@ namespace {
             const std::string type=entry.at("type").get<std::string>();
             const Vec3 from=vec(entry.at("from")),toward=vec(entry.at("toward"));
             json record{{"type",type}};
-            const auto hit=skin.cast(from,toward);
+            const auto hit_=skin.cast(from,toward);
+            const auto& hit=hit_;
             if(!hit) {
                 record["landed"]=false;laid.push_back(record);++missed;
                 continue;
             }
             record["landed"]=true;record["shape"]=actor.shapes[hit->shape].name;record["world"]=list(hit->world);
+            if(type=="hit") {
+                // A whole hit, as the game hands one to SCISSORS: its blood code finds the
+                // skin, plans the wound and lays everything a hit of that kind lays.
+                gore::hits::Described hit;
+                hit.cause=entry.value("cause","ballistic");
+                hit.point=hit_->world;hit.normal=hit_->normal;
+                const float along=std::sqrt(toward[0]*toward[0]+toward[1]*toward[1]+toward[2]*toward[2]);
+                // speed: metres a second; SCISSORS reads travel in game units a second.
+                const float speed=entry.value("speed",300.0f)*69.99f/along;
+                hit.velocity={toward[0]*speed,toward[1]*speed,toward[2]*speed};
+                hit.damage=entry.value("damage",30.0f);hit.range=entry.value("range",0.0f);
+                hit.spot=entry.value("spot","torso");hit.handgun=entry.value("handgun",false);
+                if(entry.contains("round")) {
+                    hit.roundKnown=true;hit.diameter=entry.at("round").at("diameter").get<float>();hit.energy=entry.at("round").at("energy").get<float>();
+                }
+                hit.age=entry.value("age",0.0f);
+                const auto outcome=gore::hits::strike(hit);
+                record["cause"]=hit.cause;record["wound"]=outcome.wound;record["family"]=outcome.family;record["spray"]=outcome.spray;
+                record["onSkin"]=outcome.onSkin;record["exits"]=outcome.exits;record["grazes"]=outcome.grazes;record["stays"]=outcome.stays;
+                if(outcome.exits)record["exit"]=list(outcome.exit);
+                laid.push_back(record);
+                continue;
+            }
             const float radius=entry.at("radius").get<float>(),strength=entry.value("strength",1.0f),age=entry.value("age",0.0f);
             if(type=="trail") {
                 // A run's trail: one mark on the hit shape, to where the same line, moved by `stretch`, meets that shape.
@@ -93,6 +120,7 @@ namespace {
             }
             laid.push_back(record);
         }
+        const auto asked=gore::hits::asked();
         json holds=json::array();
         std::size_t marks{},holes{};
         for(const auto& p:renderer.painted()) {
@@ -132,7 +160,10 @@ namespace {
                 images.push_back(image);
             }
         }
-        json report{{"scenario",scenarioPath.filename().string()},{"software",software},{"paint",laid},{"holds",holds},{"images",images},
+        json report{{"scenario",scenarioPath.filename().string()},{"software",software},{"paint",laid},{"holds",holds},
+            // What SCISSORS asked of the parts the lab does not draw yet.
+            {"notDrawn",{{"decals",asked.decals},{"bodyRuns",asked.runs},{"poolWounds",asked.poolWounds},{"poolVolume",asked.poolVolume},
+                {"worldStains",asked.worldStains},{"bodyCuts",asked.bodyCuts},{"goreInsides",asked.goreInsides}}},{"images",images},
             {"body",{{"low",list(skin.low)},{"high",list(skin.high)}}}};
         std::ofstream(out/"report.json")<<report.dump(1)<<'\n';
         std::printf("%zu images, %zu marks, %zu holes, %zu missed, %zu changed -> %s\n",images.size(),marks,holes,missed,changed,out.string().c_str());
@@ -141,6 +172,7 @@ namespace {
 }
 
 int main(int argc,char** argv) {
+    gore::reportCrashes();
     try {
         std::vector<std::string> args(argv+1,argv+argc);
         if(args.size()>=4&&args[0]=="render"&&args[2]=="--out") {

@@ -1,6 +1,9 @@
 #include "Engine.h"
 #include "EngineTypes.h"
+#include <DecalsCrossing.h>
 #include <SkinSearch.h>
+#include <WoundBones.h>
+#include <RE/NetImmerse/NiAVObject.h>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -30,11 +33,15 @@ namespace gore::engine {
         };
         struct Loaded {
             const Actor* actor{};
-            Block actorBlock,rootBlock;
+            Block actorBlock,rootBlock,cellBlock;
+            // The wound bones his skin names (wound_bones::kBones), each a block
+            // whose world transform is the bone's; null where no shape is skinned to it.
+            std::array<std::unique_ptr<Block>,scissors::wound_bones::kBones.size()> bones;
             std::vector<std::unique_ptr<Block>> blocks;
             std::vector<Posed> posed;
         };
         std::unique_ptr<Loaded> loaded;
+        std::vector<Placed> placements;
         Loaded& now() {
             if(!loaded)throw std::runtime_error("no actor is loaded");
             return *loaded;
@@ -62,7 +69,21 @@ namespace gore::engine {
             scissors::skin_search::boxRuns(posed.search(),posed.boxes);
             loaded->posed.push_back(std::move(posed));
         }
+        for(std::size_t i=0;i<scissors::wound_bones::kBones.size();++i) {
+            const Bone* found=nullptr;
+            for(const auto& shape:actor.shapes)for(const auto& bone:shape.bones)
+                if(!found&&_stricmp(bone.name.c_str(),scissors::wound_bones::kBones[i])==0)found=&bone;
+            if(!found)continue;
+            loaded->bones[i]=std::make_unique<Block>();
+            // The engine applies a bone's rotation by its columns (wound_bones): the transpose of the cooked rows.
+            auto& world=reinterpret_cast<RE::NiAVObject*>(loaded->bones[i]->bytes.data())->world;
+            for(int r=0;r<3;++r)for(int c=0;c<3;++c)world.rotate.entry[r][static_cast<std::size_t>(c)]=found->world[static_cast<std::size_t>(c)*4+static_cast<std::size_t>(r)];
+            world.translate={found->world[3],found->world[7],found->world[11]};world.scale=1.0f;
+        }
     }
+    RE::TESObjectCELL* cell() {return reinterpret_cast<RE::TESObjectCELL*>(now().cellBlock.bytes.data());}
+    const std::vector<Placed>& placed() {return placements;}
+    void forget() {placements.clear();}
     RE::Actor& actor() {return *reinterpret_cast<RE::Actor*>(now().actorBlock.bytes.data());}
     RE::NiAVObject* root() {return reinterpret_cast<RE::NiAVObject*>(now().rootBlock.bytes.data());}
     RE::NiAVObject* object(std::size_t shape) {return reinterpret_cast<RE::NiAVObject*>(now().blocks.at(shape)->bytes.data());}
@@ -90,6 +111,28 @@ namespace scissors::decals {
         return index>=0&&gore::engine::shape(static_cast<std::size_t>(index)).surface==gore::Surface::Skin;
     }
     std::size_t crossHair(RE::NiAVObject*,const RE::NiPoint3&,const RE::NiPoint3&,float,HairCrossing*,std::size_t) noexcept {return 0;}
+    bool faceGenShape(const RE::NiAVObject*) noexcept {return false;}
+    bool isDecalNode(const RE::NiAVObject*) noexcept {return false;}
+    void followHeads() noexcept {}
+    SkinTimes takeSkinTimes() noexcept {return {};}
+    // The game's decal manager is not here: a wound decal is recorded, and counts as placed.
+    bool place(const Placement& placement) noexcept {
+        gore::engine::placements.push_back({{placement.position.x,placement.position.y,placement.position.z},placement.length,placement.skin!=nullptr});
+        return true;
+    }
+    bool crossSkin(RE::NiAVObject* skin,const RE::NiPoint3& start,const RE::NiPoint3& direction,float length,float reach,Crossing& crossing) noexcept {
+        crossing={};
+        RE::NiPoint3 along{};
+        if(skin!=gore::engine::root()||!crossing_detail::unit(direction,along)||!(length>0.0f))return false;
+        for(std::size_t i=0;i<gore::engine::shapes();++i) {
+            const auto* mesh=gore::engine::posedOf(gore::engine::object(i));
+            ++crossing.posed;
+            const auto search=mesh->search();
+            crossPosed(search,mesh->boxes,static_cast<std::uint32_t>(mesh->world.size()),start,along,length,reach,crossing);
+        }
+        if(crossing.found)crossing.nearby=false;
+        return crossing.found||crossing.nearby;
+    }
     bool posedShape(RE::NiAVObject* shape,PosedShape& out) noexcept {
         const auto* posed=gore::engine::posedOf(shape);
         if(!posed)return false;
@@ -114,5 +157,16 @@ namespace scissors::decals {
                 found.triangle,weights};
         }
         return count;
+    }
+}
+
+// The wound bones of the cooked actor (WoundBonesEngine.cpp's part in game).
+namespace scissors::wound_bones {
+    bool of(RE::Actor& actor,Bones& bones) noexcept {
+        bones.fill(nullptr);
+        if(&actor!=&gore::engine::actor())return false;
+        for(std::size_t i=0;i<bones.size();++i)
+            if(gore::engine::loaded->bones[i])bones[i]=reinterpret_cast<RE::NiAVObject*>(gore::engine::loaded->bones[i]->bytes.data());
+        return bones[kTorso]!=nullptr;
     }
 }

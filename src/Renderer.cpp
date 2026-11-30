@@ -37,6 +37,13 @@ namespace scissors::surface_paint {
         bool hairTakesBlood() {return false;}
     }
     bool installed() noexcept {return true;}
+    // The rest of surface paint's game-thread interface that blood calls. No
+    // power armour here; nothing leaves the scene, so nothing is kept or restored;
+    // the draw reads the store itself, so nothing is published.
+    bool plating(RE::Actor&,const RE::NiPoint3&,float) noexcept {return false;}
+    void clearSession() noexcept {for(auto& p:painted){p=Painted{};changed(p);}}
+    void restore() noexcept {}
+    void publish() noexcept {}
 }
 
 namespace paint=scissors::surface_paint;
@@ -323,6 +330,7 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
         paint::flesh={m.meat.Get(),m.collar.Get(),true,true,false};
     }
 
+    void laidAgo(float seconds) {paint::labClock=kNow-seconds;}
     void Renderer::clearPaint() {
         for(auto& p:paint::painted){p=paint::Painted{};paint::changed(p);}
     }
