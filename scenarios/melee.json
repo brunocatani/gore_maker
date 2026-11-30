@@ -1,0 +1,32 @@
+{
+  // Blades and blows of SCISSORS' physical melee: each strike says how it met
+  // him (stroke, phase, depth, blade), and a swing gives the path its cut is laid along.
+  "actor": "../local/cooked/MaleNude.actor.json",
+  "flesh": {"meat": "../local/data/Textures/Gore/MeatcapGore01_d.DDS", "collar": "../local/data/Textures/Gore/MeatCollar01_d.DDS"},
+  "size": [1024, 1024],
+  "views": ["lit", "albedo"],
+  "cameras": [
+    {"name": "torso", "target": [0, 0, 98], "yaw": 10, "pitch": 5, "distance": 80},
+    {"name": "back", "target": [0, 0, 98], "yaw": 180, "pitch": 5, "distance": 80},
+    {"name": "head", "target": [0, 0, 120], "yaw": 15, "pitch": 5, "distance": 40},
+    {"name": "legs", "target": [0, 0, 55], "yaw": -10, "pitch": 5, "distance": 80}
+  ],
+  "paint": [
+    // A combat knife stabbed into the belly, its edge up and down.
+    {"type": "hit", "cause": "knife", "stroke": "pierce", "from": [6, 100, 90], "toward": [0, -1, 0], "speed": 4, "damage": 30,
+      "depth": 8, "across": [0, 0, 1], "bladeWidth": 2.52, "bladeThickness": 0.3, "age": 8},
+    // A sword run through the left chest: the stab, then the blade out through the back.
+    {"type": "hit", "cause": "sword", "stroke": "pierce", "from": [-7, 100, 104], "toward": [0, -1, 0], "speed": 5, "damage": 45,
+      "depth": 6, "across": [1, 0, 0], "bladeWidth": 2.72, "bladeThickness": 0.35, "age": 8},
+    {"type": "hit", "cause": "sword", "stroke": "pierce", "phase": "skewer", "from": [-7, 100, 104], "toward": [0, -1, 0], "speed": 5, "damage": 45,
+      "depth": 30, "across": [1, 0, 0], "bladeWidth": 2.72, "bladeThickness": 0.35, "age": 7.8},
+    // A machete slashed down across the chest, from his right shoulder toward his left side.
+    {"type": "hit", "cause": "machete", "stroke": "slash", "from": [9, 100, 110], "toward": [0, -1, 0], "travel": [-0.75, -0.45, -0.5], "speed": 6, "damage": 40,
+      "stretch": [-15, 0, -9], "swingSeconds": 0.12, "bladeWidth": 5.94, "bladeThickness": 0.3, "age": 8},
+    // A knife's edge only skimming the right thigh.
+    {"type": "hit", "cause": "knife", "stroke": "slash", "from": [7, 100, 62], "toward": [0, -1, 0], "travel": [0.2, -0.15, -1], "speed": 5, "damage": 12,
+      "stretch": [0.5, 0, -5], "bladeWidth": 2.52, "bladeThickness": 0.3, "age": 8},
+    // A fist into the left eye.
+    {"type": "hit", "cause": "fist", "spot": "head", "from": [-1.6, 100, 122.5], "toward": [0, -1, 0], "speed": 7, "damage": 20, "age": 8}
+  ]
+}

@@ -92,10 +92,22 @@ namespace {
                 gore::hits::Described hit;
                 hit.cause=entry.value("cause","ballistic");
                 hit.point=hit_->world;hit.normal=hit_->normal;
-                const float along=std::sqrt(toward[0]*toward[0]+toward[1]*toward[1]+toward[2]*toward[2]);
                 // speed: metres a second; SCISSORS reads travel in game units a second.
-                const float speed=entry.value("speed",300.0f)*69.99f/along;
-                hit.velocity={toward[0]*speed,toward[1]*speed,toward[2]*speed};
+                // travel: the way the round or the weapon moves, when that is not the line it is aimed along (a slash).
+                const Vec3 travel=entry.contains("travel")?vec(entry.at("travel")):toward;
+                const float speed=entry.value("speed",300.0f)*69.99f/std::sqrt(travel[0]*travel[0]+travel[1]*travel[1]+travel[2]*travel[2]);
+                hit.velocity={travel[0]*speed,travel[1]*speed,travel[2]*speed};
+                hit.stroke=entry.value("stroke","unknown");hit.phase=entry.value("phase","contact");hit.depth=entry.value("depth",0.0f);
+                if(entry.contains("across"))hit.edge=vec(entry.at("across"));
+                hit.bladeWidth=entry.value("bladeWidth",0.0f);hit.bladeThickness=entry.value("bladeThickness",0.0f);
+                if(entry.contains("stretch")) {
+                    // A swing: its path runs to where the same line, moved by `stretch`, meets the skin.
+                    const Vec3 stretch=vec(entry.at("stretch"));
+                    const auto end=skin.cast({from[0]+stretch[0],from[1]+stretch[1],from[2]+stretch[2]},toward);
+                    if(!end){record["landed"]=false;++missed;laid[index]=record;continue;}
+                    hit.swung=true;hit.swingEnd=end->world;hit.swingSeconds=entry.value("swingSeconds",0.15f);
+                    record["worldEnd"]=list(end->world);
+                }
                 hit.damage=entry.value("damage",30.0f);hit.range=entry.value("range",0.0f);
                 hit.spot=entry.value("spot","torso");hit.handgun=entry.value("handgun",false);
                 if(entry.contains("round")) {

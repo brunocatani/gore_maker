@@ -28,6 +28,7 @@ namespace gore::hits {
         constexpr double kNowSeconds=100000.0;
         constexpr float kFrame=1.0f/90.0f; // the headset's frame
         float ago{};
+        std::uint32_t swings{};
         void moment(float seconds) {ago=seconds;gore::laidAgo(seconds);}
         // The world round him, as ROCK answers blood's question about it: no
         // surface anywhere yet, so every drop flies until it is gone.
@@ -69,6 +70,20 @@ namespace gore::hits {
         hit.spot=d.spot=="head"?blood::Spot::Head:d.spot=="limb"?blood::Spot::Limb:blood::Spot::Torso;
         roundKnown=d.roundKnown;roundDiameter=d.diameter;roundEnergy=d.energy;
         hit.ammo=d.roundKnown?kRoundForm:0u;
+        const auto named=[](const std::string& name,std::initializer_list<const char*> names,const char* what) {
+            std::uint8_t index{};
+            for(const char* candidate:names){if(name==candidate)return index;++index;}
+            throw std::runtime_error("unknown "+std::string(what)+" '"+name+"'");
+        };
+        hit.stroke=static_cast<scissors::blade::Stroke>(named(d.stroke,{"unknown","pierce","slash","flat"},"stroke"));
+        hit.phase=static_cast<scissors::native_melee::Phase>(named(d.phase,{"contact","deep","skewer","entry","draw"},"phase"));
+        hit.depth=d.depth;hit.edge={d.edge[0],d.edge[1],d.edge[2]};hit.bladeWidth=d.bladeWidth;hit.bladeThickness=d.bladeThickness;
+        // As a strike is read (BloodEngine.cpp): an insertion's normal points back out along the blade,
+        // and a contact's faces the blow.
+        const bool inserted=hit.phase==scissors::native_melee::Phase::Deep||hit.phase==scissors::native_melee::Phase::Skewer||hit.phase==scissors::native_melee::Phase::Entry;
+        if(inserted)(void)blood::unit(blood::mul(hit.velocity,-1.0f),hit.outward);
+        else if(hit.phase==scissors::native_melee::Phase::Contact&&blood::dot(hit.outward,hit.velocity)>0.0f)hit.outward=blood::mul(hit.outward,-1.0f);
+        if(d.swung)hit.swing=++swings;
 
         Outcome out{};
         moment(d.age);
@@ -82,6 +97,14 @@ namespace gore::hits {
         out.spray=blood::kSprays[static_cast<std::size_t>(hit.plan.spray)];
         out.onSkin=hit.skin;out.exits=hit.exits;out.grazes=hit.grazes;out.stays=hit.stays;
         out.point={hit.point.x,hit.point.y,hit.point.z};out.exit={hit.exit.x,hit.exit.y,hit.exit.z};
+        // The swing's path arrives once the swing is over (PhysicalMelee), before the frame that lays its cut.
+        if(d.swung) {
+            blood::SwingPath path{};
+            path.swing=hit.swing;path.target=kActorForm;path.contacts=2;
+            path.start={d.point[0],d.point[1],d.point[2]};path.end={d.swingEnd[0],d.swingEnd[1],d.swingEnd[2]};
+            path.normal={d.normal[0],d.normal[1],d.normal[2]};path.milliseconds=static_cast<std::uint64_t>(d.swingSeconds*1000.0f);
+            blood::swingPath(path);
+        }
         // The game thread's turn: the queued hit opens, soaks and marks.
         frame();
         return out;

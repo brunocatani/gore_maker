@@ -31,6 +31,14 @@ namespace gore::hits {
         // The round, when the calibre registry knows it: diameter in inches, energy in ft lb.
         bool roundKnown{};float diameter{},energy{};
         float age{};                        // seconds ago
+        // A blade or a blow of SCISSORS' physical melee, as its strike says how it met him.
+        std::string stroke{"unknown"};      // unknown, pierce, slash or flat
+        std::string phase{"contact"};       // contact, deep, skewer, entry or draw
+        float depth{};                      // an insertion: the tip past the entry, game units
+        std::array<float,3> edge{};         // across the blade's edges (its width)
+        float bladeWidth{},bladeThickness{};
+        // A swing's path over him, from the hit to where it left: its cut is laid along it.
+        bool swung{};std::array<float,3> swingEnd{};float swingSeconds{0.15f};
     };
     // What SCISSORS made of it.
     struct Outcome {
