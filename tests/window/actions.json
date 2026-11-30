@@ -1,0 +1,19 @@
+[
+  // The window's own test: every way a tool is aimed, the camera, time and saving.
+  {"tool": "10mm pistol"},
+  {"press": [0.488, 0.25]},
+  {"tool": "Machete slash"},
+  {"press": [0.47, 0.235], "release": [0.535, 0.31]},
+  {"tool": "Sword through"},
+  {"press": [0.512, 0.345]},
+  {"tool": "Shotgun shell"},
+  {"set": {"spread": 5}},
+  {"press": [0.483, 0.6]},
+  {"tool": "Fist"},
+  {"press": [0.512, 0.118]},
+  {"wait": 20},
+  {"picture": "front.png"},
+  {"turn": [180, 5], "distance": 160},
+  {"picture": "back.png"},
+  {"save": "window_recorded"}
+]

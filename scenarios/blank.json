@@ -1,0 +1,11 @@
+{
+  // The unhurt body: what the window opens on.
+  "actor": "../local/cooked/MaleNude.actor.json",
+  "flesh": {"meat": "../local/data/Textures/Gore/MeatcapGore01_d.DDS", "collar": "../local/data/Textures/Gore/MeatCollar01_d.DDS"},
+  "size": [1024, 1024],
+  "views": ["lit"],
+  "cameras": [
+    {"name": "front", "yaw": 0, "pitch": 5, "distance": 240}
+  ],
+  "paint": []
+}

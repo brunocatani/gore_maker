@@ -1,6 +1,6 @@
 # AGENTS.md — Gore Maker
 
-Gore Maker is the offline lab for SCISSORS' blood, wounds and gore: it draws a Fallout 4 body outside the game and paints it with SCISSORS' own code and shaders, so a change to them is seen and tested without launching the game. It is a Windows command-line program (MSVC, CMake, vcpkg, D3D11).
+Gore Maker is the offline lab for SCISSORS' blood, wounds and gore: it draws a Fallout 4 body outside the game and paints it with SCISSORS' own code and shaders, so a change to them is seen and tested without launching the game. It is one Windows program (MSVC, CMake, vcpkg, D3D11, Dear ImGui) with two faces: a window where shots, stabs, cuts and blows are aimed at the body with the mouse and time is run forward, and a command line that renders a scenario file to pictures for tests.
 
 ## What is exact and what is approximate
 
@@ -11,9 +11,10 @@ Gore Maker is the offline lab for SCISSORS' blood, wounds and gore: it draws a F
 
 ## Layout
 
-- `src/Actor.*`: the cooked actor file. `src/Skin.*`: the posed skin on the CPU and where a scenario's line meets it. `src/Engine.*`: what SCISSORS is handed in place of the game's actor and shapes, and its posed-skin queries (`decals::`) answered from the cooked actor; `src/EngineTypes.h`: the CommonLibF4VR declarations those need, in the order they compile. `src/Renderer.*`: the D3D11 renderer and the owner of SCISSORS' paint; the only file that includes SCISSORS' paint headers. `src/Hits.*`: a described hit run through SCISSORS' blood code, what blood asks the engine (`blood::host`) answered for the lab's actor, and the answers for the modules the lab does not run. `src/Crash.*`: the call stack of a fault, which names the engine read SCISSORS code still makes. `src/Images.*`: image comparison. `src/main.cpp`: the command line.
+- `src/Actor.*`: the cooked actor file. `src/Skin.*`: the posed skin on the CPU and where a scenario's line meets it. `src/Engine.*`: what SCISSORS is handed in place of the game's actor and shapes, and its posed-skin queries (`decals::`) answered from the cooked actor; `src/EngineTypes.h`: the CommonLibF4VR declarations those need, in the order they compile. `src/Renderer.*`: the D3D11 renderer and the owner of SCISSORS' paint; the only file that includes SCISSORS' paint headers. `src/Hits.*`: a described hit run through SCISSORS' blood code, what blood asks the engine (`blood::host`) answered for the lab's actor, and the answers for the modules the lab does not run. `src/Crash.*`: the call stack of a fault, which names the engine read SCISSORS code still makes. `src/Scenario.*`: a scenario's entries and laying them, one code path for the command line and the window. `src/Window.*`: the window (tools, camera, time, saving what was done as a scenario) and its scripted mode. `src/Images.*`: image comparison. `src/main.cpp`: the command line.
 - `tools/cook_actor.py`: turns body parts' `.glb` files (the NIF tool's glTF export of a body, head, hands or outfit NIF, each with what blood does on it: skin, absorbent or hard) into one `<name>.actor.json` and `.actor.bin`. A part marked `=skeleton` is the export of the race's skeleton NIF: its bones, by name, are the ones SCISSORS looks up on the actor (the wound bones blood is carried on and the limbs its drops land on).
-- `tools/run_scenarios.py`: renders every scenario on the software rasteriser and compares with `tests/reference/`.
+- `tools/run_scenarios.py`: renders every scenario on the software rasteriser and compares with `tests/reference/`. `tools/run_window_test.py`: has the window carry out `tests/window/actions.json` unshown, then replays the scenario it saved.
+- `GoreMaker.cmd`: opens the window on a scenario (the unhurt body, `scenarios/blank.json`, when none is named).
 - `scenarios/`: one JSON file per scenario (comments allowed). `tests/reference/<scenario>/`: its approved images.
 - `local/` (ignored): extracted game files, cooked actors and rendered output. Game assets never enter the repository.
 
@@ -21,6 +22,7 @@ Gore Maker is the offline lab for SCISSORS' blood, wounds and gore: it draws a F
 
 - Set what the build needs in a preset of the ignored `CMakeUserPresets.json` that inherits `fast`: `SCISSORS_DIR` (the SCISSORS checkout), `COMMON_LIB_F4VR_PATH` (the CommonLibF4VR checkout, used for its headers only), `ROCK_INCLUDE_DIR` and `RPSUI_INCLUDE_DIR` (ROCK's and RPS UI Framework's public `include` folders, which SCISSORS' headers include) and `RPSFramework_DIR` (the RPS Framework package's CMake folder). Configure with that preset and build `build-fast` in `Release`.
 - `gore_maker render <scenario.json> --out <folder> [--software] [--reference <folder>]` writes one PNG per camera and view and a `report.json` saying where each piece of paint landed. Exit 2: a piece of paint met no skin. Exit 3: an image differs from its reference.
+- `gore_maker open <scenario.json>` opens the window on a scenario: what it already holds is played first. Left click uses the chosen tool where the pointer is, along the line of sight; a drag is a swing's path; right drag turns, middle drag moves, the wheel zooms. Saving writes what was done as a scenario beside the opened one. `--do <actions.json> --out <folder>` carries out a list of actions in place of a person and closes (`src/Window.h` lists them).
 - `python -I tools/run_scenarios.py` runs every scenario; `--approve` makes the rendered images the reference after they have been looked at. A change to SCISSORS' shaders is expected to change images: look at the `*_changed.png` files, then approve or fix.
 
 ## Invariants
@@ -30,3 +32,5 @@ Gore Maker is the offline lab for SCISSORS' blood, wounds and gore: it draws a F
 - Time is the lab's. Every entry of a scenario happens at its `age` (seconds ago), oldest first, and SCISSORS' update runs frame by frame (90 a second) through the time between and up to now, on a clock the lab sets (`blood::host::seconds`, the paint clock): the same scenario always gives the same images.
 - The actor and shapes handed to SCISSORS are identities only (`src/Engine.cpp`). SCISSORS code compiled here must reach the scene through its seams (its paint owner's functions, `decals::`, `blood::host`); an engine call on those objects is a crash, so code that makes one is not ready to be shared.
 - Reference images come from the software rasteriser (`--software`), so they do not depend on the GPU or its driver.
+- The window does nothing the command line cannot: a tool builds a scenario entry and lays it through `scenario::lay`. A new tool or control is a new way to build entries, never a second path into SCISSORS.
+- Everything in the window is placed with the pointer; a slider is for a continuous value. No workflow there may need typed numbers.

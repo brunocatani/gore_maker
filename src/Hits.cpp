@@ -29,7 +29,6 @@ namespace gore::hits {
         constexpr float kFrame=1.0f/90.0f; // the headset's frame
         float ago{};
         std::uint32_t swings{};
-        void moment(float seconds) {ago=seconds;gore::laidAgo(seconds);}
         // The world round him, as ROCK answers blood's question about it: no
         // surface anywhere yet, so every drop flies until it is gone.
         rock::api::Status ROCK_CALL emptyWorld(rock::api::OwnerToken,const rock::api::collision::SurfaceTrianglesRequest*,rock::api::collision::SurfaceTriangle*,
@@ -48,6 +47,9 @@ namespace gore::hits {
             scissors::blood::update(services,snapshot);
         }
     }
+    float moment() {return ago;}
+    void at(float seconds) {ago=seconds;gore::laidAgo(seconds);}
+    void clear() {scissors::blood::clearSession();engine::forget();counts={};}
     void start() {
         if(started)return;
         if(!scissors::blood::install())throw std::runtime_error("SCISSORS' blood did not install");
@@ -86,7 +88,6 @@ namespace gore::hits {
         if(d.swung)hit.swing=++swings;
 
         Outcome out{};
-        moment(d.age);
         {
             // One hit crosses his skin for the wound's place and again for what it lays, as on the hit thread.
             const scissors::decals::SkinSession posedOnce;
@@ -111,8 +112,8 @@ namespace gore::hits {
     }
     void advance(float from,float to) {
         if(!started)throw std::runtime_error("hits::start was not called");
-        for(float at=from-kFrame;at>to;at-=kFrame){moment(at);frame();}
-        moment(to);frame();
+        for(float then=from-kFrame;then>to;then-=kFrame){at(then);frame();}
+        at(to);frame();
     }
     Asked asked() {
         Asked out=counts;

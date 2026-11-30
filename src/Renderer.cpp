@@ -142,7 +142,7 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
 }
 )";
         constexpr float kNear=2.0f,kFar=4000.0f;
-        // The paint clock's present. Paint laid `age` seconds ago was made at kNow - age.
+        // The paint clock at the lab's zero moment.
         constexpr float kNow=100000.0f;
 
         void check(HRESULT result,const char* what) {
@@ -179,6 +179,7 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
         std::unique_ptr<std::array<paint::SlotData,paint::kMaxShapes>> slots{std::make_unique<std::array<paint::SlotData,paint::kMaxShapes>>()};
         float projection[4]{};
 
+        void targets();
         Target target(DXGI_FORMAT format) const {
             Target t;
             D3D11_TEXTURE2D_DESC desc{};desc.Width=width;desc.Height=height;desc.MipLevels=1;desc.ArraySize=1;desc.Format=format;desc.SampleDesc.Count=1;
@@ -227,27 +228,67 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
         }
     };
 
+    void Renderer::Impl::targets() {
+        // The game's G-buffer formats (FO4VR render targets 99, 100, 102, 103 and depth 12).
+        albedo=target(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);normal=target(DXGI_FORMAT_R16G16_UNORM);
+        material=target(DXGI_FORMAT_R8G8B8A8_UNORM);specular=target(DXGI_FORMAT_R8G8B8A8_UNORM);
+        lit=target(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+        depthTexture.Reset();depth.Reset();depthReadOnly.Reset();depthView.Reset();
+        D3D11_TEXTURE2D_DESC desc{};desc.Width=width;desc.Height=height;desc.MipLevels=1;desc.ArraySize=1;desc.Format=DXGI_FORMAT_R24G8_TYPELESS;
+        desc.SampleDesc.Count=1;desc.BindFlags=D3D11_BIND_DEPTH_STENCIL|D3D11_BIND_SHADER_RESOURCE;
+        check(device->CreateTexture2D(&desc,nullptr,&depthTexture),"creating the scene depth");
+        D3D11_DEPTH_STENCIL_VIEW_DESC dsv{};dsv.Format=DXGI_FORMAT_D24_UNORM_S8_UINT;dsv.ViewDimension=D3D11_DSV_DIMENSION_TEXTURE2D;
+        check(device->CreateDepthStencilView(depthTexture.Get(),&dsv,&depth),"creating the depth view");
+        dsv.Flags=D3D11_DSV_READ_ONLY_DEPTH|D3D11_DSV_READ_ONLY_STENCIL;
+        check(device->CreateDepthStencilView(depthTexture.Get(),&dsv,&depthReadOnly),"creating the read-only depth view");
+        D3D11_SHADER_RESOURCE_VIEW_DESC srv{};srv.Format=DXGI_FORMAT_R24_UNORM_X8_TYPELESS;srv.ViewDimension=D3D11_SRV_DIMENSION_TEXTURE2D;srv.Texture2D.MipLevels=1;
+        check(device->CreateShaderResourceView(depthTexture.Get(),&srv,&depthView),"creating the depth's shader view");
+    }
+    namespace {
+        struct Sight {Vec eye,forward,right,up;};
+        Sight sightOf(const Camera& camera) {
+            const float degrees=3.14159265f/180.0f;
+            const float yaw=camera.yaw*degrees,pitch=camera.pitch*degrees;
+            Sight s{};
+            s.eye={camera.target[0]+camera.distance*std::sin(yaw)*std::cos(pitch),camera.target[1]+camera.distance*std::cos(yaw)*std::cos(pitch),
+                camera.target[2]+camera.distance*std::sin(pitch)};
+            // View space: x right, y up, z into the scene.
+            s.forward=unit({camera.target[0]-s.eye[0],camera.target[1]-s.eye[1],camera.target[2]-s.eye[2]});
+            s.right=unit(cross(s.forward,{0.0f,0.0f,1.0f}));
+            s.up=cross(s.right,s.forward);
+            return s;
+        }
+    }
+    Ray rayThrough(const Camera& camera,float width,float height,float x,float y) {
+        const Sight s=sightOf(camera);
+        const float sy=1.0f/std::tan(camera.fov*3.14159265f/360.0f),sx=sy*height/width;
+        const float u=(2.0f*x/width-1.0f)/sx,v=(1.0f-2.0f*y/height)/sy;
+        const Vec direction=unit({s.forward[0]+u*s.right[0]+v*s.up[0],s.forward[1]+u*s.right[1]+v*s.up[1],s.forward[2]+u*s.right[2]+v*s.up[2]});
+        return {{s.eye[0],s.eye[1],s.eye[2]},{direction[0],direction[1],direction[2]}};
+    }
+    void Renderer::resize(std::uint32_t width,std::uint32_t height) {
+        auto& m=*_impl;
+        if(!width||!height||(width==m.width&&height==m.height))return;
+        m.context->OMSetRenderTargets(0,nullptr,nullptr);
+        m.width=width;m.height=height;m.targets();
+    }
+    void Renderer::present(View view,ID3D11Texture2D* backBuffer) {
+        _impl->resolve(view);
+        _impl->context->CopyResource(backBuffer,_impl->lit.texture.Get());
+    }
+    ID3D11Device* Renderer::device() const {return _impl->device.Get();}
+    ID3D11DeviceContext* Renderer::context() const {return _impl->context.Get();}
+
     Renderer::Renderer(std::uint32_t width,std::uint32_t height,bool software):_impl(std::make_unique<Impl>()) {
         auto& m=*_impl;
         m.width=width;m.height=height;
+        laidAgo(0.0f);
         // WIC, for PNG in and out.
         check(CoInitializeEx(nullptr,COINIT_MULTITHREADED),"starting COM");
         const D3D_FEATURE_LEVEL level=D3D_FEATURE_LEVEL_11_0;
         check(D3D11CreateDevice(nullptr,software?D3D_DRIVER_TYPE_WARP:D3D_DRIVER_TYPE_HARDWARE,nullptr,0,&level,1,D3D11_SDK_VERSION,&m.device,nullptr,&m.context),
             "creating the D3D11 device");
-        // The game's G-buffer formats (FO4VR render targets 99, 100, 102, 103 and depth 12).
-        m.albedo=m.target(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);m.normal=m.target(DXGI_FORMAT_R16G16_UNORM);
-        m.material=m.target(DXGI_FORMAT_R8G8B8A8_UNORM);m.specular=m.target(DXGI_FORMAT_R8G8B8A8_UNORM);
-        m.lit=m.target(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
-        D3D11_TEXTURE2D_DESC depth{};depth.Width=width;depth.Height=height;depth.MipLevels=1;depth.ArraySize=1;depth.Format=DXGI_FORMAT_R24G8_TYPELESS;
-        depth.SampleDesc.Count=1;depth.BindFlags=D3D11_BIND_DEPTH_STENCIL|D3D11_BIND_SHADER_RESOURCE;
-        check(m.device->CreateTexture2D(&depth,nullptr,&m.depthTexture),"creating the scene depth");
-        D3D11_DEPTH_STENCIL_VIEW_DESC dsv{};dsv.Format=DXGI_FORMAT_D24_UNORM_S8_UINT;dsv.ViewDimension=D3D11_DSV_DIMENSION_TEXTURE2D;
-        check(m.device->CreateDepthStencilView(m.depthTexture.Get(),&dsv,&m.depth),"creating the depth view");
-        dsv.Flags=D3D11_DSV_READ_ONLY_DEPTH|D3D11_DSV_READ_ONLY_STENCIL;
-        check(m.device->CreateDepthStencilView(m.depthTexture.Get(),&dsv,&m.depthReadOnly),"creating the read-only depth view");
-        D3D11_SHADER_RESOURCE_VIEW_DESC srv{};srv.Format=DXGI_FORMAT_R24_UNORM_X8_TYPELESS;srv.ViewDimension=D3D11_SRV_DIMENSION_TEXTURE2D;srv.Texture2D.MipLevels=1;
-        check(m.device->CreateShaderResourceView(m.depthTexture.Get(),&srv,&m.depthView),"creating the depth's shader view");
+        m.targets();
 
         m.baseVsCode=compile(kBaseShader,sizeof(kBaseShader)-1,"vertex","vs_5_0");
         const auto basePs=compile(kBaseShader,sizeof(kBaseShader)-1,"pixel","ps_5_0");
@@ -341,7 +382,6 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
     void Renderer::lay(const Lay& l) {
         auto& actor=engine::actor();
         const RE::NiPoint3 point{l.point[0],l.point[1],l.point[2]};
-        paint::labClock=kNow-l.age;
         switch(l.kind) {
         case Lay::Kind::Soak:paint::soak(actor,point,l.radius,l.strength);break;
         case Lay::Kind::Bruise:paint::bruise(actor,point,l.radius,l.strength);break;
@@ -353,12 +393,9 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
                 static_cast<paint::HoleProfile>(l.profile));
             break;
         }
-        paint::labClock=kNow;
     }
-    void Renderer::trail(std::size_t shape,const std::array<float,3>& from,const std::array<float,3>& to,float radius,float strength,float age) {
-        paint::labClock=kNow-age;
+    void Renderer::trail(std::size_t shape,const std::array<float,3>& from,const std::array<float,3>& to,float radius,float strength) {
         paint::mark(engine::actor(),engine::object(shape),{from[0],from[1],from[2]},{to[0],to[1],to[2]},radius,strength);
-        paint::labClock=kNow;
     }
     std::vector<Renderer::Painted> Renderer::painted() const {
         std::vector<Painted> out;
@@ -373,13 +410,8 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
         auto& m=*_impl;
         auto* c=m.context.Get();
         const float degrees=3.14159265f/180.0f;
-        const float yaw=camera.yaw*degrees,pitch=camera.pitch*degrees;
-        const Vec eye{camera.target[0]+camera.distance*std::sin(yaw)*std::cos(pitch),camera.target[1]+camera.distance*std::cos(yaw)*std::cos(pitch),
-            camera.target[2]+camera.distance*std::sin(pitch)};
-        // View space: x right, y up, z into the scene.
-        const Vec forward=unit({camera.target[0]-eye[0],camera.target[1]-eye[1],camera.target[2]-eye[2]});
-        const Vec right=unit(cross(forward,{0.0f,0.0f,1.0f}));
-        const Vec up=cross(right,forward);
+        const Sight sight=sightOf(camera);
+        const Vec &eye=sight.eye,&forward=sight.forward,&right=sight.right,&up=sight.up;
         const float sy=1.0f/std::tan(camera.fov*degrees*0.5f),sx=sy*static_cast<float>(m.height)/static_cast<float>(m.width);
         const float a=kFar/(kFar-kNear),b=-kNear*kFar/(kFar-kNear);
         m.projection[0]=sx;m.projection[1]=sy;m.projection[2]=a;m.projection[3]=b;
@@ -455,7 +487,7 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
             paint::ShapeStreams s{};
             s.desc=drawn.shape->desc;s.vertices=drawn.vertices.Get();s.indices=drawn.indices.Get();
             s.palette=drawn.palette.data();s.bones=static_cast<std::uint32_t>(drawn.palette.size());
-            if(!paint::drawShape(c,m.device.Get(),d,s,*m.slots,1,kNow))throw std::runtime_error("SCISSORS' paint draw refused shape "+drawn.shape->name);
+            if(!paint::drawShape(c,m.device.Get(),d,s,*m.slots,1,paint::labClock))throw std::runtime_error("SCISSORS' paint draw refused shape "+drawn.shape->name);
         }
         ID3D11ShaderResourceView* none[8]{};
         c->PSSetShaderResources(0,8,none);

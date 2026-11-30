@@ -3,9 +3,10 @@
 #include "Hits.h"
 #include "Images.h"
 #include "Renderer.h"
+#include "Scenario.h"
 #include "Skin.h"
+#include "Window.h"
 #include <nlohmann/json.hpp>
-#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -13,18 +14,17 @@
 #include <string>
 #include <vector>
 
+// gore_maker open <scenario.json> [--do <actions.json> --out <folder>]
 // gore_maker render <scenario.json> --out <folder> [--software] [--reference <folder>]
 //
-// A scenario names a cooked actor, the paint to lay on him and the cameras to
-// look from. Paint is aimed the way a shot or a blade arrives: a line from a
-// point along a direction (the actor's own frame, game units, Z up, his front
-// toward +Y). Where it first meets his skin, SCISSORS' own laying code lays it,
-// on every shape it reaches there. Every camera writes one PNG per requested
-// view, and report.json says where each piece of paint landed and what each
-// shape holds. A piece of paint that meets no skin fails the run (exit 2).
-// With a reference folder every image is compared with the approved one of the
-// same name; a changed or missing one fails the run (exit 3) and leaves a
-// *_changed.png marking the pixels.
+// A scenario names a cooked actor, what is done to him and the cameras to look
+// from (Scenario.h). `open` shows him in a window where shots, stabs, cuts and
+// blows are aimed with the mouse and time is run forward. `render` is for
+// tests: every camera writes one PNG per requested view, and report.json says
+// where each entry landed and what each shape holds. An entry that meets no
+// skin fails the run (exit 2). With a reference folder every image is compared
+// with the approved one of the same name; a changed or missing one fails the
+// run (exit 3) and leaves a *_changed.png marking the pixels.
 namespace {
     using json=nlohmann::json;
     using gore::Vec3;
@@ -62,89 +62,8 @@ namespace {
             renderer.flesh(scenarioPath.parent_path()/flesh.at("meat").get<std::string>(),scenarioPath.parent_path()/flesh.at("collar").get<std::string>());
         }
 
-        std::size_t missed{};
-        // Everything happens at its own moment (age: seconds ago), oldest first, and
-        // SCISSORS' update runs through the time between: blood runs and dries meanwhile.
-        const json entries=scenario.value("paint",json::array());
-        std::vector<std::size_t> order(entries.size());
-        for(std::size_t i=0;i<order.size();++i)order[i]=i;
-        const auto ageOf=[&](std::size_t i){return entries[i].value("age",0.0f);};
-        std::stable_sort(order.begin(),order.end(),[&](std::size_t a,std::size_t b){return ageOf(a)>ageOf(b);});
-        float ago=order.empty()?0.0f:ageOf(order.front());
-        json laid=json::array();
-        for(std::size_t i=0;i<entries.size();++i)laid.push_back(nullptr);
-        for(const std::size_t index:order) {
-            const auto& entry=entries[index];
-            if(ageOf(index)<ago){gore::hits::advance(ago,ageOf(index));ago=ageOf(index);}
-            const std::string type=entry.at("type").get<std::string>();
-            const Vec3 from=vec(entry.at("from")),toward=vec(entry.at("toward"));
-            json record{{"type",type}};
-            const auto hit_=skin.cast(from,toward);
-            const auto& hit=hit_;
-            if(!hit) {
-                record["landed"]=false;laid[index]=record;++missed;
-                continue;
-            }
-            record["landed"]=true;record["shape"]=actor.shapes[hit->shape].name;record["world"]=list(hit->world);
-            if(type=="hit") {
-                // A whole hit, as the game hands one to SCISSORS: its blood code finds the
-                // skin, plans the wound and lays everything a hit of that kind lays.
-                gore::hits::Described hit;
-                hit.cause=entry.value("cause","ballistic");
-                hit.point=hit_->world;hit.normal=hit_->normal;
-                // speed: metres a second; SCISSORS reads travel in game units a second.
-                // travel: the way the round or the weapon moves, when that is not the line it is aimed along (a slash).
-                const Vec3 travel=entry.contains("travel")?vec(entry.at("travel")):toward;
-                const float speed=entry.value("speed",300.0f)*69.99f/std::sqrt(travel[0]*travel[0]+travel[1]*travel[1]+travel[2]*travel[2]);
-                hit.velocity={travel[0]*speed,travel[1]*speed,travel[2]*speed};
-                hit.stroke=entry.value("stroke","unknown");hit.phase=entry.value("phase","contact");hit.depth=entry.value("depth",0.0f);
-                if(entry.contains("across"))hit.edge=vec(entry.at("across"));
-                hit.bladeWidth=entry.value("bladeWidth",0.0f);hit.bladeThickness=entry.value("bladeThickness",0.0f);
-                if(entry.contains("stretch")) {
-                    // A swing: its path runs to where the same line, moved by `stretch`, meets the skin.
-                    const Vec3 stretch=vec(entry.at("stretch"));
-                    const auto end=skin.cast({from[0]+stretch[0],from[1]+stretch[1],from[2]+stretch[2]},toward);
-                    if(!end){record["landed"]=false;++missed;laid[index]=record;continue;}
-                    hit.swung=true;hit.swingEnd=end->world;hit.swingSeconds=entry.value("swingSeconds",0.15f);
-                    record["worldEnd"]=list(end->world);
-                }
-                hit.damage=entry.value("damage",30.0f);hit.range=entry.value("range",0.0f);
-                hit.spot=entry.value("spot","torso");hit.handgun=entry.value("handgun",false);
-                if(entry.contains("round")) {
-                    hit.roundKnown=true;hit.diameter=entry.at("round").at("diameter").get<float>();hit.energy=entry.at("round").at("energy").get<float>();
-                }
-                hit.age=entry.value("age",0.0f);
-                const auto outcome=gore::hits::strike(hit);
-                record["cause"]=hit.cause;record["wound"]=outcome.wound;record["family"]=outcome.family;record["spray"]=outcome.spray;
-                record["onSkin"]=outcome.onSkin;record["exits"]=outcome.exits;record["grazes"]=outcome.grazes;record["stays"]=outcome.stays;
-                if(outcome.exits)record["exit"]=list(outcome.exit);
-                laid[index]=record;
-                continue;
-            }
-            const float radius=entry.at("radius").get<float>(),strength=entry.value("strength",1.0f),age=entry.value("age",0.0f);
-            if(type=="trail") {
-                // A run's trail: one mark on the hit shape, to where the same line, moved by `stretch`, meets that shape.
-                const Vec3 stretch=vec(entry.at("stretch"));
-                const auto end=skin.cast({from[0]+stretch[0],from[1]+stretch[1],from[2]+stretch[2]},toward);
-                if(!end||end->shape!=hit->shape){record["landed"]=false;++missed;laid[index]=record;continue;}
-                renderer.trail(hit->shape,hit->bind,end->bind,radius,strength,age);
-                record["worldEnd"]=list(end->world);
-            }else {
-                gore::Lay lay;
-                lay.kind=static_cast<gore::Lay::Kind>(nameIn(type,{"blood","bruise","flush","speckle","burn","hole"},"paint type"));
-                lay.point=hit->world;lay.radius=radius;lay.strength=strength;lay.age=age;
-                if(lay.kind==gore::Lay::Kind::Hole) {
-                    const float length=std::sqrt(toward[0]*toward[0]+toward[1]*toward[1]+toward[2]*toward[2]);
-                    lay.into={toward[0]/length,toward[1]/length,toward[2]/length};
-                    lay.across=entry.contains("across")?vec(entry.at("across")):Vec3{0.0f,0.0f,1.0f};
-                    lay.profile=nameIn(entry.value("profile","bulletEntry"),{"bulletEntry","bulletExit","crater","slit","split","laserBurn","plasmaBurn"},"hole profile");
-                    lay.radiusSide=entry.value("radiusSide",radius);lay.depth=entry.value("depth",2.0f);lay.ragged=entry.value("ragged",0.25f);
-                }
-                renderer.lay(lay);
-            }
-            laid[index]=record;
-        }
-        if(ago>0.0f)gore::hits::advance(ago,0.0f);
+        const auto played=gore::scenario::play(scenario.value("paint",json::array()),actor,skin,renderer);
+        const std::size_t missed=played.missed;
         const auto asked=gore::hits::asked();
         json holds=json::array();
         std::size_t marks{},holes{};
@@ -185,7 +104,7 @@ namespace {
                 images.push_back(image);
             }
         }
-        json report{{"scenario",scenarioPath.filename().string()},{"software",software},{"paint",laid},{"holds",holds},
+        json report{{"scenario",scenarioPath.filename().string()},{"software",software},{"paint",played.laid},{"holds",holds},
             // What SCISSORS asked of the parts the lab does not draw yet.
             {"notDrawn",{{"decals",asked.decals},{"poolWounds",asked.poolWounds},{"poolVolume",asked.poolVolume},
                 {"worldStains",asked.worldStains},{"bodyCuts",asked.bodyCuts},{"goreInsides",asked.goreInsides}}},{"images",images},
@@ -200,6 +119,8 @@ int main(int argc,char** argv) {
     gore::reportCrashes();
     try {
         std::vector<std::string> args(argv+1,argv+argc);
+        if(args.size()==2&&args[0]=="open")return gore::openWindow(args[1]);
+        if(args.size()==6&&args[0]=="open"&&args[2]=="--do"&&args[4]=="--out")return gore::openWindow(args[1],args[3],args[5]);
         if(args.size()>=4&&args[0]=="render"&&args[2]=="--out") {
             bool software{};std::filesystem::path reference;
             for(std::size_t i=4;i<args.size();++i) {
@@ -209,7 +130,7 @@ int main(int argc,char** argv) {
             }
             return render(args[1],args[3],software,reference);
         }
-        std::fputs("usage: gore_maker render <scenario.json> --out <folder> [--software] [--reference <folder>]\n",stderr);
+        std::fputs("usage: gore_maker open <scenario.json> [--do <actions.json> --out <folder>]\n      gore_maker render <scenario.json> --out <folder> [--software] [--reference <folder>]\n",stderr);
         return 64;
     }catch(const std::exception& error) {
         std::fprintf(stderr,"gore_maker: %s\n",error.what());

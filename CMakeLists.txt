@@ -25,6 +25,7 @@ find_package(RPSFramework CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(directxtex CONFIG REQUIRED)
+find_package(imgui CONFIG REQUIRED)
 find_package(mmio CONFIG REQUIRED)
 find_package(xbyak CONFIG REQUIRED)
 
@@ -35,7 +36,9 @@ add_executable(gore_maker
     src/Hits.cpp
     src/Images.cpp
     src/Renderer.cpp
+    src/Scenario.cpp
     src/Skin.cpp
+    src/Window.cpp
     src/main.cpp
     # SCISSORS' own source files, compiled as they are.
     "${SCISSORS_DIR}/src/Blood.cpp"
@@ -53,4 +56,4 @@ target_link_options(gore_maker PRIVATE /DEBUG:FULL /OPT:REF /OPT:ICF)
 # SCISSORS' own precompiled header: its source files lean on it for the engine types' declarations.
 target_precompile_headers(gore_maker PRIVATE "${SCISSORS_DIR}/src/PCH.h")
 target_link_libraries(gore_maker PRIVATE $<TARGET_PROPERTY:CommonLibF4,INTERFACE_LINK_LIBRARIES> xbyak::xbyak RPS::Runtime RPS::Settings
-    spdlog::spdlog nlohmann_json::nlohmann_json Microsoft::DirectXTex d3d11 d3dcompiler dxguid dbghelp)
+    spdlog::spdlog nlohmann_json::nlohmann_json Microsoft::DirectXTex imgui::imgui d3d11 dxgi d3dcompiler dxguid dbghelp)

@@ -14,9 +14,10 @@
 // answered here: what they were asked is counted for the report, and nothing
 // of them is drawn. Blood running down the body is SCISSORS' own (BodyRuns.cpp).
 //
-// Time is the lab's: every hit happens some seconds ago, and advance() runs
-// SCISSORS' update frame by frame from one moment to a later one, so blood
-// runs, bleeds and dries as long as the scenario says.
+// Time is the lab's: a moment is so many seconds before the lab's zero moment
+// (after it when negative). at() sets it, a hit happens at it, and advance()
+// runs SCISSORS' update frame by frame from one moment to a later one, so
+// blood runs, bleeds and dries as long as the caller says.
 namespace gore::hits {
     // A hit as the game's hit data describes one. point: where it struck
     // (on or just outside the skin); velocity: the round's or the blow's
@@ -30,7 +31,6 @@ namespace gore::hits {
         bool handgun{};
         // The round, when the calibre registry knows it: diameter in inches, energy in ft lb.
         bool roundKnown{};float diameter{},energy{};
-        float age{};                        // seconds ago
         // A blade or a blow of SCISSORS' physical melee, as its strike says how it met him.
         std::string stroke{"unknown"};      // unknown, pierce, slash or flat
         std::string phase{"contact"};       // contact, deep, skewer, entry or draw
@@ -49,10 +49,15 @@ namespace gore::hits {
     };
     // Once, before the first hit.
     void start();
-    // One hit at its moment (hit.age seconds ago), then the update that lays it.
+    // The lab's moment, and setting it without running the time between.
+    [[nodiscard]] float moment();
+    void at(float secondsAgo);
+    // One hit at the lab's moment, then the update that lays it.
     Outcome strike(const Described& hit);
-    // The frames between two moments, both in seconds ago (from >= to).
+    // The frames between two moments (from >= to); the lab's moment is `to` afterwards.
     void advance(float from,float to);
+    // Everything blood holds is dropped, and the counts with it.
+    void clear();
     // What the modules the lab does not run were asked since start.
     struct Asked {
         std::uint32_t decals{},poolWounds{},worldStains{},bodyCuts{},goreInsides{},weaponWounds{};
