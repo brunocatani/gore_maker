@@ -41,6 +41,10 @@ namespace scissors::surface_paint {
     // power armour here; nothing leaves the scene, so nothing is kept or restored;
     // the draw reads the store itself, so nothing is published.
     bool plating(RE::Actor&,const RE::NiPoint3&,float) noexcept {return false;}
+    SurfaceClass surfaceOf(RE::Actor&,RE::NiAVObject* shape) noexcept {
+        const int index=gore::engine::shapeOf(shape);
+        return index<0?SurfaceClass::Skin:static_cast<SurfaceClass>(gore::engine::shape(static_cast<std::size_t>(index)).surface);
+    }
     void clearSession() noexcept {for(auto& p:painted){p=Painted{};changed(p);}}
     void restore() noexcept {}
     void publish() noexcept {}

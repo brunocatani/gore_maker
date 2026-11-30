@@ -11,8 +11,8 @@ namespace RE { class Actor; class NiAVObject; class TESObjectCELL; }
 // them only through its seams: its paint owner's functions (Renderer.cpp
 // provides them) and decals' posed-skin queries (provided here, on the cooked
 // actor, with SCISSORS' own triangle search). The objects below are blocks of
-// memory that only carry an identity and a reference count; nothing in them is
-// an engine object, and no engine function may be called on them.
+// memory that only carry an identity, a reference count, a shape's parent (his
+// root) and a wound bone's world transform; nothing in them is an engine object, and no engine function may be called on them.
 //
 // One actor at a time; one thread.
 namespace gore::engine {

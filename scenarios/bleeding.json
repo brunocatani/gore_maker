@@ -1,0 +1,20 @@
+{
+  // Two wounds of different ages on one body: blood has run down from both,
+  // and the older one has dried.
+  "actor": "../local/cooked/MaleNude.actor.json",
+  "flesh": {"meat": "../local/data/Textures/Gore/MeatcapGore01_d.DDS", "collar": "../local/data/Textures/Gore/MeatCollar01_d.DDS"},
+  "size": [1024, 1024],
+  "views": ["lit", "albedo"],
+  "cameras": [
+    {"name": "front", "target": [0, 0, 85], "yaw": 10, "pitch": 5, "distance": 130},
+    {"name": "back", "target": [0, 0, 85], "yaw": 180, "pitch": 5, "distance": 130}
+  ],
+  "paint": [
+    // A 10mm pistol round into the left chest, five minutes ago.
+    {"type": "hit", "cause": "ballistic", "handgun": true, "from": [-6, 100, 104], "toward": [0, -1, 0], "speed": 370, "damage": 25, "range": 400,
+      "round": {"diameter": 0.40, "energy": 500}, "age": 300},
+    // A .308 rifle round through the belly, twenty seconds ago.
+    {"type": "hit", "cause": "ballistic", "from": [5, 100, 92], "toward": [0, -1, 0], "speed": 830, "damage": 70, "range": 900,
+      "round": {"diameter": 0.308, "energy": 2600}, "age": 20}
+  ]
+}

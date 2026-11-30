@@ -12,7 +12,11 @@
 // The SCISSORS modules that blood calls and the lab does not run yet (the
 // game's decals, body runs, pools, world stains, weapon blood, body cuts) are
 // answered here: what they were asked is counted for the report, and nothing
-// of them is drawn.
+// of them is drawn. Blood running down the body is SCISSORS' own (BodyRuns.cpp).
+//
+// Time is the lab's: every hit happens some seconds ago, and advance() runs
+// SCISSORS' update frame by frame from one moment to a later one, so blood
+// runs, bleeds and dries as long as the scenario says.
 namespace gore::hits {
     // A hit as the game's hit data describes one. point: where it struck
     // (on or just outside the skin); velocity: the round's or the blow's
@@ -37,11 +41,13 @@ namespace gore::hits {
     };
     // Once, before the first hit.
     void start();
-    // One hit, then the update that lays it. clock: the lab's paint clock setter (seconds ago -> laid then).
+    // One hit at its moment (hit.age seconds ago), then the update that lays it.
     Outcome strike(const Described& hit);
+    // The frames between two moments, both in seconds ago (from >= to).
+    void advance(float from,float to);
     // What the modules the lab does not run were asked since start.
     struct Asked {
-        std::uint32_t decals{},runs{},poolWounds{},worldStains{},bodyCuts{},goreInsides{},weaponWounds{};
+        std::uint32_t decals{},poolWounds{},worldStains{},bodyCuts{},goreInsides{},weaponWounds{};
         float poolVolume{};
     };
     [[nodiscard]] Asked asked();

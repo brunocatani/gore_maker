@@ -39,6 +39,7 @@ add_executable(gore_maker
     src/main.cpp
     # SCISSORS' own source files, compiled as they are.
     "${SCISSORS_DIR}/src/Blood.cpp"
+    "${SCISSORS_DIR}/src/BodyRuns.cpp"
     "${SCISSORS_DIR}/src/WoundBones.cpp"
     # The engine's point and matrix arithmetic, and the loader bootstrap made
     # inert as SCISSORS' own standalone tests make it.

@@ -5,6 +5,7 @@
 #include "Renderer.h"
 #include "Skin.h"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -61,16 +62,27 @@ namespace {
             renderer.flesh(scenarioPath.parent_path()/flesh.at("meat").get<std::string>(),scenarioPath.parent_path()/flesh.at("collar").get<std::string>());
         }
 
-        json laid=json::array();
         std::size_t missed{};
-        for(const auto& entry:scenario.value("paint",json::array())) {
+        // Everything happens at its own moment (age: seconds ago), oldest first, and
+        // SCISSORS' update runs through the time between: blood runs and dries meanwhile.
+        const json entries=scenario.value("paint",json::array());
+        std::vector<std::size_t> order(entries.size());
+        for(std::size_t i=0;i<order.size();++i)order[i]=i;
+        const auto ageOf=[&](std::size_t i){return entries[i].value("age",0.0f);};
+        std::stable_sort(order.begin(),order.end(),[&](std::size_t a,std::size_t b){return ageOf(a)>ageOf(b);});
+        float ago=order.empty()?0.0f:ageOf(order.front());
+        json laid=json::array();
+        for(std::size_t i=0;i<entries.size();++i)laid.push_back(nullptr);
+        for(const std::size_t index:order) {
+            const auto& entry=entries[index];
+            if(ageOf(index)<ago){gore::hits::advance(ago,ageOf(index));ago=ageOf(index);}
             const std::string type=entry.at("type").get<std::string>();
             const Vec3 from=vec(entry.at("from")),toward=vec(entry.at("toward"));
             json record{{"type",type}};
             const auto hit_=skin.cast(from,toward);
             const auto& hit=hit_;
             if(!hit) {
-                record["landed"]=false;laid.push_back(record);++missed;
+                record["landed"]=false;laid[index]=record;++missed;
                 continue;
             }
             record["landed"]=true;record["shape"]=actor.shapes[hit->shape].name;record["world"]=list(hit->world);
@@ -94,7 +106,7 @@ namespace {
                 record["cause"]=hit.cause;record["wound"]=outcome.wound;record["family"]=outcome.family;record["spray"]=outcome.spray;
                 record["onSkin"]=outcome.onSkin;record["exits"]=outcome.exits;record["grazes"]=outcome.grazes;record["stays"]=outcome.stays;
                 if(outcome.exits)record["exit"]=list(outcome.exit);
-                laid.push_back(record);
+                laid[index]=record;
                 continue;
             }
             const float radius=entry.at("radius").get<float>(),strength=entry.value("strength",1.0f),age=entry.value("age",0.0f);
@@ -102,7 +114,7 @@ namespace {
                 // A run's trail: one mark on the hit shape, to where the same line, moved by `stretch`, meets that shape.
                 const Vec3 stretch=vec(entry.at("stretch"));
                 const auto end=skin.cast({from[0]+stretch[0],from[1]+stretch[1],from[2]+stretch[2]},toward);
-                if(!end||end->shape!=hit->shape){record["landed"]=false;++missed;laid.push_back(record);continue;}
+                if(!end||end->shape!=hit->shape){record["landed"]=false;++missed;laid[index]=record;continue;}
                 renderer.trail(hit->shape,hit->bind,end->bind,radius,strength,age);
                 record["worldEnd"]=list(end->world);
             }else {
@@ -118,8 +130,9 @@ namespace {
                 }
                 renderer.lay(lay);
             }
-            laid.push_back(record);
+            laid[index]=record;
         }
+        if(ago>0.0f)gore::hits::advance(ago,0.0f);
         const auto asked=gore::hits::asked();
         json holds=json::array();
         std::size_t marks{},holes{};
@@ -162,7 +175,7 @@ namespace {
         }
         json report{{"scenario",scenarioPath.filename().string()},{"software",software},{"paint",laid},{"holds",holds},
             // What SCISSORS asked of the parts the lab does not draw yet.
-            {"notDrawn",{{"decals",asked.decals},{"bodyRuns",asked.runs},{"poolWounds",asked.poolWounds},{"poolVolume",asked.poolVolume},
+            {"notDrawn",{{"decals",asked.decals},{"poolWounds",asked.poolWounds},{"poolVolume",asked.poolVolume},
                 {"worldStains",asked.worldStains},{"bodyCuts",asked.bodyCuts},{"goreInsides",asked.goreInsides}}},{"images",images},
             {"body",{{"low",list(skin.low)},{"high",list(skin.high)}}}};
         std::ofstream(out/"report.json")<<report.dump(1)<<'\n';

@@ -7,7 +7,6 @@
 #include <BloodHit.h>
 #include <BloodPools.h>
 #include <BodyCuts.h>
-#include <BodyRuns.h>
 #include <DeathVoices.h>
 #include <GoreInsides.h>
 #include <VanillaBlood.h>
@@ -25,12 +24,27 @@ namespace gore::hits {
         bool roundKnown{};float roundDiameter{},roundEnergy{};
         Asked counts{};
         bool started{};
+        // The lab's moment, in seconds ago; blood's clock and the paint clock both read it.
+        constexpr double kNowSeconds=100000.0;
+        constexpr float kFrame=1.0f/90.0f; // the headset's frame
+        float ago{};
+        void moment(float seconds) {ago=seconds;gore::laidAgo(seconds);}
         // The world round him, as ROCK answers blood's question about it: no
         // surface anywhere yet, so every drop flies until it is gone.
         rock::api::Status ROCK_CALL emptyWorld(rock::api::OwnerToken,const rock::api::collision::SurfaceTrianglesRequest*,rock::api::collision::SurfaceTriangle*,
             std::uint32_t,rock::api::collision::SurfaceTrianglesResult* result) noexcept {
             if(result)*result={};
             return rock::api::Status::Ok;
+        }
+    }
+    namespace {
+        void frame() {
+            static rock::api::collision::Api world{};
+            world.queryWorldSurfaceTriangles=emptyWorld;
+            scissors::Services services{};
+            services.collision=&world;
+            const rock::api::core::Snapshot snapshot{};
+            scissors::blood::update(services,snapshot);
         }
     }
     void start() {
@@ -57,7 +71,7 @@ namespace gore::hits {
         hit.ammo=d.roundKnown?kRoundForm:0u;
 
         Outcome out{};
-        gore::laidAgo(d.age);
+        moment(d.age);
         {
             // One hit crosses his skin for the wound's place and again for what it lays, as on the hit thread.
             const scissors::decals::SkinSession posedOnce;
@@ -69,14 +83,13 @@ namespace gore::hits {
         out.onSkin=hit.skin;out.exits=hit.exits;out.grazes=hit.grazes;out.stays=hit.stays;
         out.point={hit.point.x,hit.point.y,hit.point.z};out.exit={hit.exit.x,hit.exit.y,hit.exit.z};
         // The game thread's turn: the queued hit opens, soaks and marks.
-        static rock::api::collision::Api world{};
-        world.queryWorldSurfaceTriangles=emptyWorld;
-        scissors::Services services{};
-        services.collision=&world;
-        const rock::api::core::Snapshot frame{};
-        blood::update(services,frame);
-        gore::laidAgo(0.0f);
+        frame();
         return out;
+    }
+    void advance(float from,float to) {
+        if(!started)throw std::runtime_error("hits::start was not called");
+        for(float at=from-kFrame;at>to;at-=kFrame){moment(at);frame();}
+        moment(to);frame();
     }
     Asked asked() {
         Asked out=counts;
@@ -91,7 +104,9 @@ namespace scissors::blood::host {
     RE::TESObjectCELL* cellOf(RE::Actor&) {return gore::engine::cell();}
     RE::Actor* actorOf(std::uint32_t form) {return woundable(form);}
     RE::Actor* woundable(std::uint32_t form) {return form==gore::hits::kActorForm?&gore::engine::actor():nullptr;}
+    std::uint32_t formOf(RE::Actor&) {return gore::hits::kActorForm;}
     bool dead(RE::Actor&) {return false;}
+    double seconds() {return gore::hits::kNowSeconds-static_cast<double>(gore::hits::ago);}
     bool player(RE::Actor&) {return false;}
     bool bloodless(RE::Actor&) {return false;}
     bool round(std::uint32_t ammoForm,float& diameter,float& energy) {
@@ -117,11 +132,6 @@ namespace scissors {
         void update(Services&,const rock::api::core::Snapshot&,std::uint32_t&,bool) noexcept {}
         void clearSession() noexcept {}
         void drawDrops(std::span<const AirborneDrop>) noexcept {}
-    }
-    namespace body_runs {
-        bool start(RE::Actor&,const RE::NiPoint3&,float,std::uint32_t) noexcept {++gore::hits::counts.runs;return false;}
-        std::size_t update(float,Fall*,std::size_t) noexcept {return 0;}
-        void clear() noexcept {}
     }
     namespace body_cuts {
         void cut(RE::Actor&,const RE::NiPoint3&,const RE::NiPoint3&,float) noexcept {++gore::hits::counts.bodyCuts;}

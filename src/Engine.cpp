@@ -56,6 +56,8 @@ namespace gore::engine {
         loaded->actor=&actor;
         for(const auto& shape:actor.shapes) {
             loaded->blocks.push_back(std::make_unique<Block>());
+            // Attached, as SCISSORS reads a shape that is still in his scene.
+            reinterpret_cast<RE::NiAVObject*>(loaded->blocks.back()->bytes.data())->parent=reinterpret_cast<RE::NiNode*>(loaded->rootBlock.bytes.data());
             Posed posed;posed.shape=&shape;
             const auto palette=shape.palette();
             for(std::uint32_t i=0;i<shape.vertexCount;++i) {
