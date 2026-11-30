@@ -164,6 +164,8 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
         ComPtr<ID3D11Device> device;ComPtr<ID3D11DeviceContext> context;
         struct Target {ComPtr<ID3D11Texture2D> texture;ComPtr<ID3D11RenderTargetView> rtv;ComPtr<ID3D11ShaderResourceView> srv;};
         Target albedo,normal,material,specular,lit;
+        // What the inside of a cut shape also writes (SCISSORS' interior pass): the game's emissive and motion targets. Nothing here reads them.
+        Target emissive,motion;
         ComPtr<ID3D11Texture2D> depthTexture;ComPtr<ID3D11DepthStencilView> depth,depthReadOnly;ComPtr<ID3D11ShaderResourceView> depthView;
         ComPtr<ID3DBlob> baseVsCode;
         ComPtr<ID3D11VertexShader> baseVs,screenVs;ComPtr<ID3D11PixelShader> basePs,resolvePs;
@@ -171,7 +173,11 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
         ComPtr<ID3D11SamplerState> sampler;ComPtr<ID3D11RasterizerState> raster;ComPtr<ID3D11DepthStencilState> depthWrite,depthOff;
         ComPtr<ID3D11ShaderResourceView> white,meat,collar;
         struct Drawn {
-            const Shape* shape{};ComPtr<ID3D11Buffer> vertices,indices;ComPtr<ID3D11ShaderResourceView> baseColour;ComPtr<ID3D11InputLayout> layout;
+            const Shape* shape{};ComPtr<ID3D11Buffer> vertices,indices;
+            // What the craters left of its triangles, once one cut it (engine::drawn).
+            ComPtr<ID3D11Buffer> cutIndices;std::uint64_t cutVersion{};
+            [[nodiscard]] ID3D11Buffer* drawnIndices() const {return cutIndices?cutIndices.Get():indices.Get();}
+ComPtr<ID3D11ShaderResourceView> baseColour;ComPtr<ID3D11InputLayout> layout;
             std::vector<Rows> palette;
         };
         std::vector<Drawn> shapes;
@@ -233,6 +239,7 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
         albedo=target(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);normal=target(DXGI_FORMAT_R16G16_UNORM);
         material=target(DXGI_FORMAT_R8G8B8A8_UNORM);specular=target(DXGI_FORMAT_R8G8B8A8_UNORM);
         lit=target(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+        emissive=target(DXGI_FORMAT_R11G11B10_FLOAT);motion=target(DXGI_FORMAT_R16G16_FLOAT);
         depthTexture.Reset();depth.Reset();depthReadOnly.Reset();depthView.Reset();
         D3D11_TEXTURE2D_DESC desc{};desc.Width=width;desc.Height=height;desc.MipLevels=1;desc.ArraySize=1;desc.Format=DXGI_FORMAT_R24G8_TYPELESS;
         desc.SampleDesc.Count=1;desc.BindFlags=D3D11_BIND_DEPTH_STENCIL|D3D11_BIND_SHADER_RESOURCE;
@@ -453,6 +460,17 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
         c->VSSetConstantBuffers(10,1,boneBuffers);c->VSSetConstantBuffers(0,1,labBuffers);c->PSSetConstantBuffers(0,1,labBuffers);
         ID3D11SamplerState* samplers[1]{m.sampler.Get()};
         c->PSSetSamplers(0,1,samplers);
+        for(std::size_t i=0;i<m.shapes.size();++i) {
+            auto& drawn=m.shapes[i];
+            const auto version=engine::cutVersion(i);
+            if(version==drawn.cutVersion)continue;
+            drawn.cutVersion=version;drawn.cutIndices.Reset();
+            if(!version)continue;
+            const auto& list=engine::drawn(i);
+            D3D11_BUFFER_DESC desc{};desc.ByteWidth=static_cast<UINT>(list.size()*2);desc.Usage=D3D11_USAGE_IMMUTABLE;desc.BindFlags=D3D11_BIND_INDEX_BUFFER;
+            D3D11_SUBRESOURCE_DATA data{list.data(),0,0};
+            check(m.device->CreateBuffer(&desc,&data,&drawn.cutIndices),"creating a cut shape's index buffer");
+        }
         std::vector<float> bones;
         for(const auto& drawn:m.shapes) {
             bones.assign(8+drawn.palette.size()*12,0.0f);
@@ -461,7 +479,7 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
             m.write(m.bonesBuffer.Get(),bones.data(),bones.size()*sizeof(float));
             ID3D11Buffer* vertices[1]{drawn.vertices.Get()};const UINT stride=drawn.shape->stride,offset=0;
             c->IASetInputLayout(drawn.layout.Get());c->IASetVertexBuffers(0,1,vertices,&stride,&offset);
-            c->IASetIndexBuffer(drawn.indices.Get(),DXGI_FORMAT_R16_UINT,0);
+            c->IASetIndexBuffer(drawn.drawnIndices(),DXGI_FORMAT_R16_UINT,0);
             ID3D11ShaderResourceView* views[1]{drawn.baseColour?drawn.baseColour.Get():m.white.Get()};
             c->PSSetShaderResources(0,1,views);
             c->DrawIndexed(static_cast<UINT>(drawn.shape->indices.size()),0,0);
@@ -473,6 +491,7 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
         paint::pass=paint::Pass{};
         paint::pass.targets[0]=m.albedo.rtv.Get();paint::pass.targets[1]=m.material.rtv.Get();paint::pass.targets[2]=m.specular.rtv.Get();
         paint::pass.readOnly=m.depthReadOnly.Get();paint::pass.sceneDepth=m.depthView.Get();
+        paint::pass.normal=m.normal.rtv.Get();paint::pass.emissive=m.emissive.rtv.Get();paint::pass.motion=m.motion.rtv.Get();paint::pass.depth=m.depth.Get();
         paint::bindBodies(c,paint::pass.targets,m.depthReadOnly.Get());
         for(const auto& p:paint::painted) {
             const int index=p.shape?engine::shapeOf(p.shape.get()):-1;
@@ -485,7 +504,7 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
             d.count=static_cast<std::uint32_t>(p.count);d.holeCount=static_cast<std::uint32_t>(p.holeCount);
             d.version=p.version;d.grid=p.grid;d.surface=p.surface;d.plating=p.plating;
             paint::ShapeStreams s{};
-            s.desc=drawn.shape->desc;s.vertices=drawn.vertices.Get();s.indices=drawn.indices.Get();
+            s.desc=drawn.shape->desc;s.vertices=drawn.vertices.Get();s.indices=drawn.drawnIndices();d.cut=drawn.cutVersion!=0;
             s.palette=drawn.palette.data();s.bones=static_cast<std::uint32_t>(drawn.palette.size());
             if(!paint::drawShape(c,m.device.Get(),d,s,*m.slots,1,paint::labClock))throw std::runtime_error("SCISSORS' paint draw refused shape "+drawn.shape->name);
         }

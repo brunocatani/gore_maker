@@ -107,6 +107,8 @@ namespace gore {
         Renderer renderer(size.width,size.height,false);
         renderer.load(actor);
         hits::start();
+        bool craterCuts=scenario.value("craterMeshCuts",false);
+        hits::craterCuts(craterCuts);
         if(scenario.contains("flesh")) {
             const auto& flesh=scenario.at("flesh");
             renderer.flesh(scenarioPath.parent_path()/flesh.at("meat").get<std::string>(),scenarioPath.parent_path()/flesh.at("collar").get<std::string>());
@@ -223,6 +225,7 @@ namespace gore {
             json out{{"actor",scenario.at("actor")},{"size",{1024,1024}},{"views",{"lit","albedo"}},
                 {"cameras",json::array({{{"name","view"},{"target",camera.target},{"yaw",camera.yaw},{"pitch",camera.pitch},{"distance",camera.distance}}})}};
             if(scenario.contains("flesh"))out["flesh"]=scenario.at("flesh");
+            if(craterCuts)out["craterMeshCuts"]=true;
             json paint=json::array();
             for(auto entry:before){entry["age"]=entry.value("age",0.0f)+elapsed;paint.push_back(entry);}
             for(const auto& d:done){json entry=d.entry;entry["age"]=elapsed-d.at;paint.push_back(entry);}
@@ -247,6 +250,7 @@ namespace gore {
                 }
                 if(action.contains("set")) {
                     const auto& values=action.at("set");
+                    if(values.contains("craterCuts")){craterCuts=values.at("craterCuts").get<bool>();hits::craterCuts(craterCuts);}
                     damage=values.value("damage",damage);bite=values.value("bite",bite);spread=values.value("spread",spread);fromMetres=values.value("firedFrom",fromMetres);
                 }
                 if(action.contains("turn")){camera.yaw=action.at("turn").at(0).get<float>();camera.pitch=action.at("turn").at(1).get<float>();}
@@ -322,6 +326,7 @@ namespace gore {
             if(kTools[tool].energy>0.0f)ImGui::SliderFloat("Fired from (m)",&fromMetres,0.5f,60.0f,"%.1f");
             if(kTools[tool].aim==Aim::Shell)ImGui::SliderFloat("Pellet spread",&spread,0.5f,12.0f,"%.1f");
             if(kTools[tool].aim==Aim::Swing)ImGui::SliderFloat("Bite",&bite,0.05f,0.9f,"%.2f");
+            if(ImGui::Checkbox("Craters cut the mesh (developer setting)",&craterCuts))hits::craterCuts(craterCuts);
             ImGui::Separator();
             ImGui::Checkbox("Time runs",&running);
             ImGui::SameLine();ImGui::Text("%.0f s",elapsed);
@@ -340,8 +345,8 @@ namespace gore {
             for(const auto& p:renderer.painted()){marks+=p.marks;holes+=p.holes;}
             const auto asked=hits::asked();
             ImGui::Text("Paint: %zu marks, %zu openings",marks,holes);
-            ImGui::TextWrapped("Asked and not drawn: %u decals, %u pool wounds, %u world stains, %u body cuts, %u insides",
-                asked.decals,asked.poolWounds,asked.worldStains,asked.bodyCuts,asked.goreInsides);
+            ImGui::TextWrapped("Asked and not drawn: %u decals, %u pool wounds, %u world stains, %u gore models",
+                asked.decals,asked.poolWounds,asked.worldStains,asked.goreInsides);
             ImGui::Separator();
             ImGui::TextWrapped("Left: use the tool (drag for a swing). Right drag: turn. Middle drag: move. Wheel: zoom.");
             ImGui::End();

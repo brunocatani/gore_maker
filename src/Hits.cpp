@@ -6,7 +6,6 @@
 #include <Blood.h>
 #include <BloodHit.h>
 #include <BloodPools.h>
-#include <BodyCuts.h>
 #include <DeathVoices.h>
 #include <GoreInsides.h>
 #include <VanillaBlood.h>
@@ -48,6 +47,7 @@ namespace gore::hits {
         }
     }
     float moment() {return ago;}
+    void craterCuts(bool on) {scissors::blood::enableCraterCuts(on);}
     void at(float seconds) {ago=seconds;gore::laidAgo(seconds);}
     void clear() {scissors::blood::clearSession();engine::forget();counts={};}
     void start() {
@@ -156,11 +156,6 @@ namespace scissors {
         void update(Services&,const rock::api::core::Snapshot&,std::uint32_t&,bool) noexcept {}
         void clearSession() noexcept {}
         void drawDrops(std::span<const AirborneDrop>) noexcept {}
-    }
-    namespace body_cuts {
-        void cut(RE::Actor&,const RE::NiPoint3&,const RE::NiPoint3&,float) noexcept {++gore::hits::counts.bodyCuts;}
-        void update() noexcept {}
-        void clearSession() noexcept {}
     }
     namespace gore_insides {void open(RE::Actor&,const RE::NiPoint3&,const RE::NiPoint3&,float) noexcept {++gore::hits::counts.goreInsides;}}
     namespace weapon_blood {

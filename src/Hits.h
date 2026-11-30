@@ -10,7 +10,8 @@
 // reads it from the engine.
 //
 // The SCISSORS modules that blood calls and the lab does not run yet (the
-// game's decals, body runs, pools, world stains, weapon blood, body cuts) are
+// game's decals, pools, world stains, weapon blood, the gore models inside a
+// crater) are
 // answered here: what they were asked is counted for the report, and nothing
 // of them is drawn. Blood running down the body is SCISSORS' own (BodyRuns.cpp).
 //
@@ -49,6 +50,8 @@ namespace gore::hits {
     };
     // Once, before the first hit.
     void start();
+    // SCISSORS' developer setting CraterMeshCuts (off in game unless set): a crater also takes the skin out of the mesh.
+    void craterCuts(bool on);
     // The lab's moment, and setting it without running the time between.
     [[nodiscard]] float moment();
     void at(float secondsAgo);
@@ -60,7 +63,7 @@ namespace gore::hits {
     void clear();
     // What the modules the lab does not run were asked since start.
     struct Asked {
-        std::uint32_t decals{},poolWounds{},worldStains{},bodyCuts{},goreInsides{},weaponWounds{};
+        std::uint32_t decals{},poolWounds{},worldStains{},goreInsides{},weaponWounds{};
         float poolVolume{};
     };
     [[nodiscard]] Asked asked();

@@ -1,0 +1,23 @@
+{
+  // SCISSORS' developer setting CraterMeshCuts: heavy rounds and close shotgun
+  // blasts take the skin out of the mesh, and the cut's inside is drawn.
+  "actor": "../local/cooked/MaleNude.actor.json",
+  "flesh": {"meat": "../local/data/Textures/Gore/MeatcapGore01_d.DDS", "collar": "../local/data/Textures/Gore/MeatCollar01_d.DDS"},
+  "craterMeshCuts": true,
+  "size": [1024, 1024],
+  "views": ["lit", "albedo"],
+  "cameras": [
+    {"name": "front", "target": [0, 0, 85], "yaw": 12, "pitch": 5, "distance": 130},
+    {"name": "back", "target": [0, 0, 95], "yaw": 195, "pitch": 5, "distance": 90},
+    {"name": "belly", "target": [6, 0, 88], "yaw": 25, "pitch": 0, "distance": 45}
+  ],
+  "paint": [
+    // A .50 rifle round through the left chest.
+    {"type": "hit", "cause": "ballistic", "from": [-7, 100, 103], "toward": [0, -1, 0], "speed": 900, "damage": 120, "range": 1200,
+      "round": {"diameter": 0.50, "energy": 12000}, "age": 6},
+    // A shotgun shell into the belly from a metre away: three of its pellets.
+    {"type": "hit", "cause": "shotgun", "from": [6, 100, 88], "toward": [0, -1, 0], "speed": 400, "damage": 12, "range": 70, "round": {"diameter": 0.729, "energy": 1900}, "age": 6},
+    {"type": "hit", "cause": "shotgun", "from": [7.5, 100, 89.5], "toward": [0, -1, 0], "speed": 400, "damage": 12, "range": 70, "round": {"diameter": 0.729, "energy": 1900}, "age": 6},
+    {"type": "hit", "cause": "shotgun", "from": [5, 100, 86.5], "toward": [0, -1, 0], "speed": 400, "damage": 12, "range": 70, "round": {"diameter": 0.729, "energy": 1900}, "age": 6}
+  ]
+}

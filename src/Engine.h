@@ -26,6 +26,11 @@ namespace gore::engine {
     [[nodiscard]] int shapeOf(const RE::NiAVObject* object);
     [[nodiscard]] const Shape& shape(std::size_t index);
     [[nodiscard]] std::size_t shapes();
+    // The triangles a shape draws now: its own until a crater cut into it
+    // (SCISSORS' body cuts, answered in Engine.cpp), then the cut list.
+    // cutVersion rises with every cut and is 0 for a shape never cut.
+    [[nodiscard]] const std::vector<std::uint16_t>& drawn(std::size_t shape);
+    [[nodiscard]] std::uint64_t cutVersion(std::size_t shape);
     // The cell he stands in: an identity, as he is.
     [[nodiscard]] RE::TESObjectCELL* cell();
     // The game's own decals SCISSORS asked for (decals::place), which the lab

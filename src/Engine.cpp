@@ -1,5 +1,7 @@
 #include "Engine.h"
 #include "EngineTypes.h"
+#include <BodyCuts.h>
+#include <BodyCutsCrater.h>
 #include <DecalsCrossing.h>
 #include <SkinSearch.h>
 #include <WoundBones.h>
@@ -21,14 +23,16 @@ namespace gore::engine {
             Block() {const std::uint32_t held=0x40000000;std::memcpy(bytes.data()+8,&held,sizeof(held));}
         };
         // A shape as decals' searches read it: posed and stored positions,
-        // stored normals, the drawn triangles and SCISSORS' search order and boxes.
+        // stored normals, the triangles it draws now (its own, or what the
+        // craters left of them) and SCISSORS' search order and boxes.
         struct Posed {
             const Shape* shape{};
             std::vector<RE::NiPoint3> world,bind,normals;
+            std::vector<std::uint16_t> indices;std::uint64_t cutVersion{};
             std::vector<std::uint32_t> order;
             std::vector<scissors::skin_search::Box> boxes;
             [[nodiscard]] scissors::skin_search::Mesh<RE::NiPoint3> search() const {
-                return {world,shape->indices,static_cast<std::uint32_t>(shape->indices.size()/3),order};
+                return {world,indices,static_cast<std::uint32_t>(indices.size()/3),order};
             }
         };
         struct Loaded {
@@ -42,11 +46,12 @@ namespace gore::engine {
         };
         std::unique_ptr<Loaded> loaded;
         std::vector<Placed> placements;
+        std::uint64_t cutsMade{};
         Loaded& now() {
             if(!loaded)throw std::runtime_error("no actor is loaded");
             return *loaded;
         }
-        const Posed* posedOf(const RE::NiAVObject* object) {
+        Posed* posedOf(const RE::NiAVObject* object) {
             const int index=shapeOf(object);
             return index<0?nullptr:&now().posed[static_cast<std::size_t>(index)];
         }
@@ -58,7 +63,7 @@ namespace gore::engine {
             loaded->blocks.push_back(std::make_unique<Block>());
             // Attached, as SCISSORS reads a shape that is still in his scene.
             reinterpret_cast<RE::NiAVObject*>(loaded->blocks.back()->bytes.data())->parent=reinterpret_cast<RE::NiNode*>(loaded->rootBlock.bytes.data());
-            Posed posed;posed.shape=&shape;
+            Posed posed;posed.shape=&shape;posed.indices=shape.indices;
             const auto palette=shape.palette();
             for(std::uint32_t i=0;i<shape.vertexCount;++i) {
                 const auto vertex=shape.vertex(i);
@@ -99,6 +104,8 @@ namespace gore::engine {
     }
     const Shape& shape(std::size_t index) {return now().actor->shapes.at(index);}
     std::size_t shapes() {return now().actor->shapes.size();}
+    const std::vector<std::uint16_t>& drawn(std::size_t shape) {return now().posed.at(shape).indices;}
+    std::uint64_t cutVersion(std::size_t shape) {return now().posed.at(shape).cutVersion;}
 }
 
 // decals' posed-skin queries on the cooked actor. What they answer follows
@@ -140,7 +147,7 @@ namespace scissors::decals {
     bool posedShape(RE::NiAVObject* shape,PosedShape& out) noexcept {
         const auto* posed=gore::engine::posedOf(shape);
         if(!posed)return false;
-        out.world=posed->world;out.bind=posed->bind;out.normals=posed->normals;out.indices=posed->shape->indices;
+        out.world=posed->world;out.bind=posed->bind;out.normals=posed->normals;out.indices=posed->indices;
         return true;
     }
     std::size_t bindPoints(RE::NiAVObject* skin,const RE::NiPoint3& point,float reach,Surfaces surfaces,BindPoint* out,std::size_t capacity) noexcept {
@@ -154,13 +161,43 @@ namespace scissors::decals {
             const auto* mesh=gore::engine::posedOf(object);
             skin_search::Nearest<RE::NiPoint3> found{};
             if(!skin_search::nearest(mesh->search(),mesh->boxes,point,reach,found))continue;
-            const auto& weights=found.weights;const auto& indices=mesh->shape->indices;
+            const auto& weights=found.weights;const auto& indices=mesh->indices;
             const auto &a=mesh->bind[indices[found.triangle*3]],&b=mesh->bind[indices[found.triangle*3+1]],&c=mesh->bind[indices[found.triangle*3+2]];
             out[count++]={object,
                 {a.x*weights.x+b.x*weights.y+c.x*weights.z,a.y*weights.x+b.y*weights.y+c.y*weights.z,a.z*weights.x+b.z*weights.y+c.z*weights.z},std::sqrt(found.distance2),
                 found.triangle,weights};
         }
         return count;
+    }
+}
+
+// SCISSORS' body cuts on the cooked actor: BodyCuts.cpp's crater with the same
+// kernel (BodyCutsCrater.h), on the lab's own index lists where the game's are
+// the engine's index buffers. Every shape counts as one a crater can cut.
+namespace scissors::body_cuts {
+    void cut(RE::Actor& actor,const RE::NiPoint3& centre,const RE::NiPoint3& into,float radius) noexcept {
+        if(&actor!=&gore::engine::actor()||!(radius>0.0f))return;
+        const float length=std::sqrt(into.x*into.x+into.y*into.y+into.z*into.z);
+        if(!(length>1e-4f))return;
+        const RE::NiPoint3 axis{into.x/length,into.y/length,into.z/length};
+        std::array<decals::BindPoint,8> found{};
+        const std::size_t count=decals::bindPoints(gore::engine::root(),centre,radius,decals::Surfaces::Skin,found.data(),found.size());
+        for(std::size_t f=0;f<count;++f) {
+            auto* mesh=gore::engine::posedOf(found[f].shape);
+            if(!mesh||!collapse(mesh->indices,mesh->world,centre,axis,radius,static_cast<std::uint32_t>(gore::engine::cutsMade)))continue;
+            ++mesh->cutVersion;++gore::engine::cutsMade;
+        }
+    }
+    bool indexFor(const RE::NiAVObject*,void*&,std::uint32_t&) noexcept {return false;}
+    bool isCut(const RE::NiAVObject* shape) noexcept {
+        const auto* mesh=gore::engine::posedOf(shape);
+        return mesh&&mesh->cutVersion;
+    }
+    void update() noexcept {}
+    void clearSession() noexcept {
+        if(!gore::engine::loaded)return;
+        for(auto& mesh:gore::engine::loaded->posed){mesh.indices=mesh.shape->indices;mesh.cutVersion=0;}
+        gore::engine::cutsMade=0;
     }
 }
 

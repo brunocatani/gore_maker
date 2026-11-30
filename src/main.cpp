@@ -57,6 +57,7 @@ namespace {
         gore::Renderer renderer(size.at(0),size.at(1),software);
         renderer.load(actor);
         gore::hits::start();
+        gore::hits::craterCuts(scenario.value("craterMeshCuts",false));
         if(scenario.contains("flesh")) {
             const auto& flesh=scenario.at("flesh");
             renderer.flesh(scenarioPath.parent_path()/flesh.at("meat").get<std::string>(),scenarioPath.parent_path()/flesh.at("collar").get<std::string>());
@@ -107,7 +108,7 @@ namespace {
         json report{{"scenario",scenarioPath.filename().string()},{"software",software},{"paint",played.laid},{"holds",holds},
             // What SCISSORS asked of the parts the lab does not draw yet.
             {"notDrawn",{{"decals",asked.decals},{"poolWounds",asked.poolWounds},{"poolVolume",asked.poolVolume},
-                {"worldStains",asked.worldStains},{"bodyCuts",asked.bodyCuts},{"goreInsides",asked.goreInsides}}},{"images",images},
+                {"worldStains",asked.worldStains},{"goreInsides",asked.goreInsides}}},{"images",images},
             {"body",{{"low",list(skin.low)},{"high",list(skin.high)}}}};
         std::ofstream(out/"report.json")<<report.dump(1)<<'\n';
         std::printf("%zu images, %zu marks, %zu holes, %zu missed, %zu changed -> %s\n",images.size(),marks,holes,missed,changed,out.string().c_str());
