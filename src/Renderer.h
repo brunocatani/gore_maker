@@ -13,8 +13,9 @@
 // 1. G-buffer: albedo (R8G8B8A8_UNORM_SRGB), normal (R16G16_UNORM), material
 //    and specular (R8G8B8A8_UNORM) and a D24S8 depth, the game's own formats.
 //    The base shading of a body is the lab's own and only an approximation.
-// 2. SCISSORS' paint, drawn by SCISSORS' own code (SurfacePaintDraw.h) and
-//    shaders: what it writes into the G-buffer is what it writes in game.
+// 2. SCISSORS' paint, laid by SCISSORS' own code (SurfacePaintLay.h) and
+//    drawn by it (SurfacePaintDraw.h) with its shaders: what it writes into
+//    the G-buffer is what it writes in game.
 // 3. A light: one sun and an ambient term. An approximation of the game's
 //    lighting; the G-buffer views show the exact part alone.
 //
@@ -24,11 +25,18 @@ namespace gore {
     // body's front (from +Y), positive yaw moves the eye round toward his
     // right side (+X); pitch raises the eye.
     struct Camera {std::string name;std::array<float,3> target{};float yaw{},pitch{},distance{150.0f},fov{35.0f};};
-    // Paint as the paint shaders take it, in a shape's bind space (the stored
-    // vertex positions). age: seconds since it was laid.
-    struct Mark {std::uint32_t shape{},kind{};std::array<float,3> from{},to{};float radius{},strength{},age{};};
-    struct Hole {std::uint32_t shape{},profile{};std::array<float,3> centre{},into{},across{};float radiusAcross{},radiusSide{},depth{},ragged{},age{};};
-    struct Paint {std::vector<Mark> marks;std::vector<Hole> holes;};
+    // Paint laid by SCISSORS' own laying code, as a hit lays it: at a point on
+    // the skin (the actor's frame, game units), on every shape SCISSORS finds
+    // within reach there. age: seconds since it was laid. A hole opens along
+    // `into` (into the body), `radius` wide along `across` and `radiusSide`
+    // across it; profile: SCISSORS' HoleProfile.
+    struct Lay {
+        enum class Kind : std::uint32_t {Soak,Bruise,Flush,Speckle,Burn,Hole};
+        Kind kind{};
+        std::array<float,3> point{},into{},across{};
+        float radius{},strength{1.0f},age{};
+        float radiusSide{},depth{},ragged{};std::uint32_t profile{};
+    };
     enum class View : std::uint32_t {Lit,Albedo,Normal,Gloss,Specular};
     class Renderer {
     public:
@@ -42,7 +50,13 @@ namespace gore {
         // cap's and collar's diffuse DDS), read as sRGB as the game's own
         // views of them are. Without them cavities keep SCISSORS' flat colours.
         void flesh(const std::filesystem::path& meat,const std::filesystem::path& collar);
-        void paint(const Paint& paint);
+        void clearPaint();
+        void lay(const Lay& lay);
+        // One blood mark from `from` to `to` in a shape's bind space, as a run's trail lays it.
+        void trail(std::size_t shape,const std::array<float,3>& from,const std::array<float,3>& to,float radius,float strength,float age);
+        // What each shape holds now.
+        struct Painted {std::size_t shape{},marks{},holes{};};
+        [[nodiscard]] std::vector<Painted> painted() const;
         void render(const Camera& camera);
         void save(View view,const std::filesystem::path& png);
     private:

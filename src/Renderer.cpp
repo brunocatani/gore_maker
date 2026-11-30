@@ -1,16 +1,43 @@
 #include "Renderer.h"
-// CommonLib's point header, which SCISSORS' paint header names, specialises
-// both formatters and includes neither.
-#include <cstddef>
-#include <format>
-#include <spdlog/spdlog.h>
-// SCISSORS' own paint pass: its shaders, states, buffers and the draws of one
-// painted shape. Included in this one file, as its header asks.
-#include <SurfacePaintDraw.h>
+#include "Engine.h"
+// SCISSORS' own surface paint: laying it (SurfacePaintLay.h) and drawing it
+// (SurfacePaintDraw.h, which the first includes). Both are parts of the one
+// source file that includes them, as their headers ask: this one.
+#include "EngineTypes.h"
+#include <SurfacePaintLay.h>
 #include <DirectXTex.h>
 #include <wrl/client.h>
 #include <cmath>
 #include <stdexcept>
+
+// What SCISSORS' laying code asks its owner for (SurfacePaintLay.h), answered
+// from the lab's actor.
+namespace scissors::surface_paint {
+    namespace {
+        // The paint clock is the lab's to set: paint is laid at the moment its age asks for.
+        float labClock{};
+        float paintClockNow() {return labClock;}
+        RE::NiAVObject* skinOf(RE::Actor&) {return gore::engine::root();}
+        RE::NiAVObject* bodyOf(RE::Actor&) {return gore::engine::root();}
+        Painted* slotFor(RE::Actor&,RE::NiAVObject* shape) {
+            Painted* slot=nullptr;
+            for(auto& p:painted)if(p.shape.get()==shape){slot=&p;break;}
+            for(auto& p:painted)if(!slot&&!p.shape)slot=&p;
+            const int index=gore::engine::shapeOf(shape);
+            if(!slot||index<0)throw std::runtime_error("no paint slot for the shape");
+            if(!slot->shape) {
+                const auto& cooked=gore::engine::shape(static_cast<std::size_t>(index));
+                slot->shape.reset(shape);slot->actor=1;slot->surface=static_cast<SurfaceClass>(cooked.surface);
+                slot->name=cooked.name;slot->triangles=static_cast<std::uint32_t>(cooked.indices.size()/3);
+            }
+            slot->touched=++paintClock;changed(*slot);
+            return slot;
+        }
+        // The lab draws no hair yet.
+        bool hairTakesBlood() {return false;}
+    }
+    bool installed() noexcept {return true;}
+}
 
 namespace paint=scissors::surface_paint;
 using Microsoft::WRL::ComPtr;
@@ -139,7 +166,6 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
         std::vector<Drawn> shapes;
         // The paint each shape holds, as SCISSORS' draws read it: slot i is shape i.
         std::unique_ptr<std::array<paint::SlotData,paint::kMaxShapes>> slots{std::make_unique<std::array<paint::SlotData,paint::kMaxShapes>>()};
-        std::uint64_t paintVersion{};
         float projection[4]{};
 
         Target target(DXGI_FORMAT format) const {
@@ -244,10 +270,13 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
         // SCISSORS' paint pass: its shaders, then its states and buffers.
         if(!paint::compileShaders()||!paint::create(m.device.Get()))throw std::runtime_error("SCISSORS' paint shaders or resources could not be made");
     }
-    Renderer::~Renderer()=default;
+    // The store's references to the actor's shapes go before the actor does.
+    Renderer::~Renderer() {clearPaint();}
 
     void Renderer::load(const Actor& actor) {
         auto& m=*_impl;
+        clearPaint();
+        engine::load(actor);
         m.shapes.clear();
         if(actor.shapes.size()>paint::kMaxShapes)throw std::runtime_error("an actor of more than 64 shapes");
         for(const auto& shape:actor.shapes) {
@@ -294,31 +323,38 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
         paint::flesh={m.meat.Get(),m.collar.Get(),true,true,false};
     }
 
-    void Renderer::paint(const Paint& laid) {
-        auto& m=*_impl;
-        auto& slots=*m.slots;
-        for(auto& slot:slots){slot.marks.clear();slot.holes.clear();slot.open.clear();}
-        for(const auto& k:laid.marks) {
-            if(k.shape>=m.shapes.size())throw std::runtime_error("a mark names a shape the actor does not have");
-            auto& marks=slots[k.shape].marks;
-            if(marks.size()>=paint::kMaxMarks)throw std::runtime_error("more marks on one shape than it keeps (1024)");
-            marks.push_back({k.from[0],k.from[1],k.from[2],k.radius,k.to[0],k.to[1],k.to[2],std::clamp(k.strength,0.0f,1.0f),kNow-k.age,static_cast<float>(k.kind)});
+    void Renderer::clearPaint() {
+        for(auto& p:paint::painted){p=paint::Painted{};paint::changed(p);}
+    }
+    void Renderer::lay(const Lay& l) {
+        auto& actor=engine::actor();
+        const RE::NiPoint3 point{l.point[0],l.point[1],l.point[2]};
+        paint::labClock=kNow-l.age;
+        switch(l.kind) {
+        case Lay::Kind::Soak:paint::soak(actor,point,l.radius,l.strength);break;
+        case Lay::Kind::Bruise:paint::bruise(actor,point,l.radius,l.strength);break;
+        case Lay::Kind::Flush:paint::flush(actor,point,l.radius,l.strength);break;
+        case Lay::Kind::Speckle:paint::speckle(actor,point,l.radius,l.strength);break;
+        case Lay::Kind::Burn:paint::burn(actor,point,l.radius,l.strength);break;
+        case Lay::Kind::Hole:
+            paint::hole(actor,point,{l.into[0],l.into[1],l.into[2]},{l.across[0],l.across[1],l.across[2]},l.radius,l.radiusSide,l.depth,l.ragged,
+                static_cast<paint::HoleProfile>(l.profile));
+            break;
         }
-        for(const auto& h:laid.holes) {
-            if(h.shape>=m.shapes.size())throw std::runtime_error("a hole names a shape the actor does not have");
-            auto& holes=slots[h.shape].holes;
-            if(holes.size()>=paint::kMaxHoles)throw std::runtime_error("more holes on one shape than it keeps (256)");
-            const Vec axis=unit(h.into);
-            // Across the axis: the given direction with its share along the axis taken out.
-            const float along=h.across[0]*axis[0]+h.across[1]*axis[1]+h.across[2]*axis[2];
-            Vec major=unit({h.across[0]-axis[0]*along,h.across[1]-axis[1]*along,h.across[2]-axis[2]*along});
-            if(std::fabs(major[0]*axis[0]+major[1]*axis[1]+major[2]*axis[2])>0.5f)major=unit(cross(axis,std::fabs(axis[2])<0.9f?Vec{0.0f,0.0f,1.0f}:Vec{1.0f,0.0f,0.0f}));
-            const auto profile=static_cast<paint::HoleProfile>(h.profile);
-            holes.push_back({h.centre[0],h.centre[1],h.centre[2],h.radiusAcross,axis[0],axis[1],axis[2],h.depth,major[0],major[1],major[2],h.radiusSide,
-                kNow-h.age,h.ragged,paint::bandOf(profile,h.radiusAcross,h.radiusSide),profile});
+        paint::labClock=kNow;
+    }
+    void Renderer::trail(std::size_t shape,const std::array<float,3>& from,const std::array<float,3>& to,float radius,float strength,float age) {
+        paint::labClock=kNow-age;
+        paint::mark(engine::actor(),engine::object(shape),{from[0],from[1],from[2]},{to[0],to[1],to[2]},radius,strength);
+        paint::labClock=kNow;
+    }
+    std::vector<Renderer::Painted> Renderer::painted() const {
+        std::vector<Painted> out;
+        for(const auto& p:paint::painted) {
+            const int index=p.shape?engine::shapeOf(p.shape.get()):-1;
+            if(index>=0&&(p.count||p.holeCount))out.push_back({static_cast<std::size_t>(index),p.count,p.holeCount});
         }
-        ++m.paintVersion;
-        for(auto& slot:slots)slot.version=slot.grid=m.paintVersion;
+        return out;
     }
 
     void Renderer::render(const Camera& camera) {
@@ -394,13 +430,16 @@ float4 pixel(float4 position : SV_POSITION) : SV_Target {
         paint::pass.targets[0]=m.albedo.rtv.Get();paint::pass.targets[1]=m.material.rtv.Get();paint::pass.targets[2]=m.specular.rtv.Get();
         paint::pass.readOnly=m.depthReadOnly.Get();paint::pass.sceneDepth=m.depthView.Get();
         paint::bindBodies(c,paint::pass.targets,m.depthReadOnly.Get());
-        for(std::size_t i=0;i<m.shapes.size();++i) {
-            const auto& drawn=m.shapes[i];const auto& slot=(*m.slots)[i];
-            if(slot.marks.empty()&&slot.holes.empty())continue;
+        for(const auto& p:paint::painted) {
+            const int index=p.shape?engine::shapeOf(p.shape.get()):-1;
+            if(index<0||(!p.count&&!p.holeCount))continue;
+            const auto& drawn=m.shapes.at(static_cast<std::size_t>(index));
             paint::DrawShape d{};
-            d.indexCount=static_cast<std::uint32_t>(drawn.shape->indices.size());d.slot=static_cast<std::uint32_t>(i);
-            d.count=static_cast<std::uint32_t>(slot.marks.size());d.holeCount=static_cast<std::uint32_t>(slot.holes.size());
-            d.version=slot.version;d.grid=slot.grid;d.surface=static_cast<paint::SurfaceClass>(drawn.shape->surface);
+            d.slot=static_cast<std::uint32_t>(&p-paint::painted.data());
+            paint::slotDataOf(p,(*m.slots)[d.slot]);
+            d.indexCount=static_cast<std::uint32_t>(drawn.shape->indices.size());
+            d.count=static_cast<std::uint32_t>(p.count);d.holeCount=static_cast<std::uint32_t>(p.holeCount);
+            d.version=p.version;d.grid=p.grid;d.surface=p.surface;d.plating=p.plating;
             paint::ShapeStreams s{};
             s.desc=drawn.shape->desc;s.vertices=drawn.vertices.Get();s.indices=drawn.indices.Get();
             s.palette=drawn.palette.data();s.bones=static_cast<std::uint32_t>(drawn.palette.size());

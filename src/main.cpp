@@ -15,15 +15,22 @@
 // A scenario names a cooked actor, the paint to lay on him and the cameras to
 // look from. Paint is aimed the way a shot or a blade arrives: a line from a
 // point along a direction (the actor's own frame, game units, Z up, his front
-// toward +Y), laid where it first meets his skin. Every camera writes one PNG
-// per requested view, and report.json says where each piece of paint landed.
-// A piece of paint that meets no skin fails the run (exit 2). With a
-// reference folder every image is compared with the approved one of the same
-// name; a changed or missing one fails the run (exit 3) and leaves a
+// toward +Y). Where it first meets his skin, SCISSORS' own laying code lays it,
+// on every shape it reaches there. Every camera writes one PNG per requested
+// view, and report.json says where each piece of paint landed and what each
+// shape holds. A piece of paint that meets no skin fails the run (exit 2).
+// With a reference folder every image is compared with the approved one of the
+// same name; a changed or missing one fails the run (exit 3) and leaves a
 // *_changed.png marking the pixels.
 namespace {
     using json=nlohmann::json;
     using gore::Vec3;
+
+    // An image matches its reference when no more than kChangedShare of its
+    // pixels have a channel more than kChannelTolerance (of 255) apart: room
+    // for a rasteriser update's rounding, none for a visible change.
+    constexpr std::uint32_t kChannelTolerance=6;
+    constexpr double kChangedShare=0.0005;
 
     Vec3 vec(const json& value) {return {value.at(0).get<float>(),value.at(1).get<float>(),value.at(2).get<float>()};}
     json list(const Vec3& v) {return json::array({v[0],v[1],v[2]});}
@@ -36,12 +43,6 @@ namespace {
         throw std::runtime_error("unknown "+std::string(what)+" '"+name+"' (one of: "+all+")");
     }
 
-    // An image matches its reference when no more than kChangedShare of its
-    // pixels have a channel more than kChannelTolerance (of 255) apart: room
-    // for a rasteriser update's rounding, none for a visible change.
-    constexpr std::uint32_t kChannelTolerance=6;
-    constexpr double kChangedShare=0.0005;
-
     int render(const std::filesystem::path& scenarioPath,const std::filesystem::path& out,bool software,const std::filesystem::path& reference) {
         std::ifstream stream(scenarioPath);
         if(!stream)throw std::runtime_error("cannot open "+scenarioPath.string());
@@ -49,7 +50,14 @@ namespace {
         const auto actor=gore::loadActor(scenarioPath.parent_path()/scenario.at("actor").get<std::string>());
         const gore::Skin skin(actor);
 
-        gore::Paint paint;
+        const auto size=scenario.value("size",std::vector<std::uint32_t>{1024,1024});
+        gore::Renderer renderer(size.at(0),size.at(1),software);
+        renderer.load(actor);
+        if(scenario.contains("flesh")) {
+            const auto& flesh=scenario.at("flesh");
+            renderer.flesh(scenarioPath.parent_path()/flesh.at("meat").get<std::string>(),scenarioPath.parent_path()/flesh.at("collar").get<std::string>());
+        }
+
         json laid=json::array();
         std::size_t missed{};
         for(const auto& entry:scenario.value("paint",json::array())) {
@@ -61,40 +69,37 @@ namespace {
                 record["landed"]=false;laid.push_back(record);++missed;
                 continue;
             }
-            record["landed"]=true;record["shape"]=actor.shapes[hit->shape].name;record["world"]=list(hit->world);record["bind"]=list(hit->bind);
-            if(type=="hole") {
-                gore::Hole hole;
-                hole.shape=hit->shape;hole.centre=hit->bind;hole.into=hit->bindDirection(toward);
-                hole.across=hit->bindDirection(entry.contains("across")?vec(entry.at("across")):Vec3{0.0f,0.0f,1.0f});
-                hole.profile=nameIn(entry.value("profile","bulletEntry"),{"bulletEntry","bulletExit","crater","slit","split","laserBurn","plasmaBurn"},"hole profile");
-                hole.radiusAcross=entry.at("radius").get<float>();hole.radiusSide=entry.value("radiusSide",hole.radiusAcross);
-                hole.depth=entry.value("depth",2.0f);hole.ragged=entry.value("ragged",0.25f);hole.age=entry.value("age",0.0f);
-                paint.holes.push_back(hole);
+            record["landed"]=true;record["shape"]=actor.shapes[hit->shape].name;record["world"]=list(hit->world);
+            const float radius=entry.at("radius").get<float>(),strength=entry.value("strength",1.0f),age=entry.value("age",0.0f);
+            if(type=="trail") {
+                // A run's trail: one mark on the hit shape, to where the same line, moved by `stretch`, meets that shape.
+                const Vec3 stretch=vec(entry.at("stretch"));
+                const auto end=skin.cast({from[0]+stretch[0],from[1]+stretch[1],from[2]+stretch[2]},toward);
+                if(!end||end->shape!=hit->shape){record["landed"]=false;++missed;laid.push_back(record);continue;}
+                renderer.trail(hit->shape,hit->bind,end->bind,radius,strength,age);
+                record["worldEnd"]=list(end->world);
             }else {
-                gore::Mark mark;
-                mark.shape=hit->shape;mark.from=mark.to=hit->bind;
-                mark.kind=nameIn(type,{"blood","bruise","speckle","burn","coat","flush"},"paint type");
-                mark.radius=entry.at("radius").get<float>();mark.strength=entry.value("strength",1.0f);mark.age=entry.value("age",0.0f);
-                // A mark with length: its other end where the same line, moved by `stretch`, meets the same shape.
-                if(entry.contains("stretch")) {
-                    const Vec3 stretch=vec(entry.at("stretch"));
-                    const auto end=skin.cast({from[0]+stretch[0],from[1]+stretch[1],from[2]+stretch[2]},toward);
-                    if(end&&end->shape==hit->shape){mark.to=end->bind;record["worldEnd"]=list(end->world);}
-                    else {record["landed"]=false;++missed;laid.push_back(record);continue;}
+                gore::Lay lay;
+                lay.kind=static_cast<gore::Lay::Kind>(nameIn(type,{"blood","bruise","flush","speckle","burn","hole"},"paint type"));
+                lay.point=hit->world;lay.radius=radius;lay.strength=strength;lay.age=age;
+                if(lay.kind==gore::Lay::Kind::Hole) {
+                    const float length=std::sqrt(toward[0]*toward[0]+toward[1]*toward[1]+toward[2]*toward[2]);
+                    lay.into={toward[0]/length,toward[1]/length,toward[2]/length};
+                    lay.across=entry.contains("across")?vec(entry.at("across")):Vec3{0.0f,0.0f,1.0f};
+                    lay.profile=nameIn(entry.value("profile","bulletEntry"),{"bulletEntry","bulletExit","crater","slit","split","laserBurn","plasmaBurn"},"hole profile");
+                    lay.radiusSide=entry.value("radiusSide",radius);lay.depth=entry.value("depth",2.0f);lay.ragged=entry.value("ragged",0.25f);
                 }
-                paint.marks.push_back(mark);
+                renderer.lay(lay);
             }
             laid.push_back(record);
         }
-
-        const auto size=scenario.value("size",std::vector<std::uint32_t>{1024,1024});
-        gore::Renderer renderer(size.at(0),size.at(1),software);
-        renderer.load(actor);
-        if(scenario.contains("flesh")) {
-            const auto& flesh=scenario.at("flesh");
-            renderer.flesh(scenarioPath.parent_path()/flesh.at("meat").get<std::string>(),scenarioPath.parent_path()/flesh.at("collar").get<std::string>());
+        json holds=json::array();
+        std::size_t marks{},holes{};
+        for(const auto& p:renderer.painted()) {
+            holds.push_back({{"shape",actor.shapes[p.shape].name},{"marks",p.marks},{"holes",p.holes}});
+            marks+=p.marks;holes+=p.holes;
         }
-        renderer.paint(paint);
+
         std::filesystem::create_directories(out);
         const auto views=scenario.value("views",std::vector<std::string>{"lit"});
         json images=json::array();
@@ -127,10 +132,10 @@ namespace {
                 images.push_back(image);
             }
         }
-        json report{{"scenario",scenarioPath.filename().string()},{"software",software},{"paint",laid},{"images",images},
+        json report{{"scenario",scenarioPath.filename().string()},{"software",software},{"paint",laid},{"holds",holds},{"images",images},
             {"body",{{"low",list(skin.low)},{"high",list(skin.high)}}}};
         std::ofstream(out/"report.json")<<report.dump(1)<<'\n';
-        std::printf("%zu images, %zu marks, %zu holes, %zu missed, %zu changed -> %s\n",images.size(),paint.marks.size(),paint.holes.size(),missed,changed,out.string().c_str());
+        std::printf("%zu images, %zu marks, %zu holes, %zu missed, %zu changed -> %s\n",images.size(),marks,holes,missed,changed,out.string().c_str());
         return missed?2:changed?3:0;
     }
 }
