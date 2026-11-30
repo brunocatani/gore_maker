@@ -1,0 +1,7 @@
+/build*/
+/local/
+/CMakeUserPresets.json
+/vcpkg_installed/
+*.user
+*.suo
+__pycache__/

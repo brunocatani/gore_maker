@@ -1,0 +1,22 @@
+{
+  // The male body with one of each kind of paint, seen from the front and three quarters.
+  "actor": "../local/cooked/MaleBody.actor.json",
+  "flesh": {"meat": "../local/data/Textures/Gore/MeatcapGore01_d.DDS", "collar": "../local/data/Textures/Gore/MeatCollar01_d.DDS"},
+  "size": [1024, 1024],
+  "views": ["lit", "albedo", "gloss"],
+  "cameras": [
+    {"name": "front", "yaw": 0, "pitch": 5, "distance": 230},
+    {"name": "chest", "target": [0, 0, 100], "yaw": 20, "pitch": 5, "distance": 70}
+  ],
+  "paint": [
+    {"type": "blood", "from": [-6, 100, 104], "toward": [0, -1, 0], "radius": 3.0, "strength": 1.0, "age": 5},
+    {"type": "hole", "profile": "bulletEntry", "from": [-6, 100, 104], "toward": [0, -1, 0], "radius": 0.45, "depth": 2.5, "ragged": 0.25, "age": 5},
+    {"type": "speckle", "from": [-6, 100, 104], "toward": [0, -1, 0], "radius": 6.0, "strength": 0.8, "age": 5},
+    {"type": "blood", "from": [-6, 100, 102], "toward": [0, -1, 0], "stretch": [0.5, 0, -14], "radius": 0.5, "strength": 0.9, "age": 5},
+    {"type": "bruise", "from": [7, 100, 96], "toward": [0, -1, 0], "radius": 3.5, "strength": 0.9, "age": 600},
+    {"type": "hole", "profile": "slit", "from": [5, 100, 108], "toward": [0, -1, 0], "across": [1, 0, 0.3], "radius": 1.6, "radiusSide": 0.25, "depth": 3.0, "ragged": 0.1, "age": 5},
+    {"type": "hole", "profile": "bulletExit", "from": [0, 100, 88], "toward": [0, -1, 0], "radius": 1.1, "depth": 2.0, "ragged": 0.6, "age": 5},
+    {"type": "blood", "from": [0, 100, 88], "toward": [0, -1, 0], "radius": 4.0, "strength": 1.0, "age": 400},
+    {"type": "burn", "from": [-9, 100, 90], "toward": [0, -1, 0], "radius": 2.5, "strength": 0.9, "age": 30}
+  ]
+}

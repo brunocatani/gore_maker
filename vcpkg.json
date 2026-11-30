@@ -1,0 +1,10 @@
+{
+  "name": "gore-maker",
+  "version": "0.1.0",
+  "dependencies": ["spdlog", "nlohmann-json", "directxtex"],
+  "builtin-baseline": "b4a3d89125e45bc8f80fb94bef9761d4f4e14fb9",
+  "overrides": [
+    {"name": "fmt", "version": "10.2.1"},
+    {"name": "spdlog", "version": "1.13.0"}
+  ]
+}
