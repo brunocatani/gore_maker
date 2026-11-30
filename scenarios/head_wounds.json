@@ -1,0 +1,21 @@
+{
+  // The whole nude male (body, hands, head and its rear part) with wounds on the face.
+  "actor": "../local/cooked/MaleNude.actor.json",
+  "flesh": {"meat": "../local/data/Textures/Gore/MeatcapGore01_d.DDS", "collar": "../local/data/Textures/Gore/MeatCollar01_d.DDS"},
+  "size": [1024, 1024],
+  "views": ["lit", "albedo"],
+  "cameras": [
+    {"name": "front", "yaw": 0, "pitch": 5, "distance": 240},
+    {"name": "head", "target": [0, 0, 119], "yaw": -25, "pitch": 5, "distance": 42}
+  ],
+  "paint": [
+    {"type": "hole", "profile": "bulletEntry", "from": [0.6, 100, 126.2], "toward": [0, -1, 0], "radius": 0.45, "depth": 2.5, "ragged": 0.25, "age": 3},
+    {"type": "blood", "from": [0.6, 100, 126.2], "toward": [0, -1, 0], "radius": 1.6, "strength": 1.0, "age": 3},
+    {"type": "speckle", "from": [0.6, 100, 126.2], "toward": [0, -1, 0], "radius": 4.0, "strength": 0.8, "age": 3},
+    {"type": "blood", "from": [0.6, 100, 125.6], "toward": [0, -1, 0], "stretch": [0.3, 0, -2.0], "radius": 0.35, "strength": 0.9, "age": 3},
+    {"type": "hole", "profile": "slit", "from": [-3.6, 100, 118.2], "toward": [0, -1, 0], "across": [0.3, 0, 1], "radius": 1.5, "radiusSide": 0.2, "depth": 1.5, "ragged": 0.1, "age": 3},
+    {"type": "hole", "profile": "split", "from": [2.6, 100, 123.9], "toward": [0, -1, 0], "across": [1, 0, 0.2], "radius": 0.9, "radiusSide": 0.22, "depth": 0.8, "ragged": 0.3, "age": 3},
+    {"type": "bruise", "from": [3.4, 100, 119.4], "toward": [0, -1, 0], "radius": 2.2, "strength": 1.0, "age": 900},
+    {"type": "blood", "from": [0, 100, 96], "toward": [0, -1, 0], "radius": 3.5, "strength": 1.0, "age": 200}
+  ]
+}

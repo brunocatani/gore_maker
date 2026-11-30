@@ -1,11 +1,12 @@
-"""Cook a skinned body exported to .glb into the lab's actor files.
+"""Cook skinned body parts exported to .glb into one of the lab's actor files.
 
-Usage: python -I cook_actor.py <body.glb> <output stem> [--surface skin|absorbent|hard]
+Usage: python -I cook_actor.py <output stem> <part.glb>[=skin|absorbent|hard] ...
 
-The .glb comes from the NIF tool's glTF export of a body, outfit or head NIF. The
-exporter writes the NIF's own frame scaled to metres under a root turned to Y-up;
-this script undoes the scale and ignores the root, so everything written is in
-game units in the NIF's frame.
+Each .glb comes from the NIF tool's glTF export of a body, head, hands or outfit
+NIF; what follows `=` is what blood does on its shapes (skin when left out). The
+exporter writes the NIF's own frame scaled to metres under a root turned to
+Y-up; this script undoes the scale and ignores the root, so everything written
+is in game units in the NIF's frame.
 
 Writes <stem>.actor.json and <stem>.actor.bin. Per skinned mesh:
 - vertex records in the game's packed layout (half4 position, half2 UV, ubyte4
@@ -18,7 +19,6 @@ Writes <stem>.actor.json and <stem>.actor.bin. Per skinned mesh:
 """
 import argparse
 import json
-import math
 import struct
 from pathlib import Path
 
@@ -61,14 +61,8 @@ def rows_in_units(m):
             m[2][0], m[2][1], m[2][2], m[2][3] * UNITS_PER_METRE]
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('glb')
-    parser.add_argument('stem')
-    parser.add_argument('--surface', choices=('skin', 'absorbent', 'hard'), default='skin')
-    args = parser.parse_args()
-
-    data = Path(args.glb).read_bytes()
+def cook(glb, surface, store, shapes):
+    data = Path(glb).read_bytes()
     magic, version, total = struct.unpack_from('<III', data, 0)
     if magic != 0x46546C67 or version != 2 or total != len(data):
         raise SystemExit('not a complete .glb')
@@ -104,16 +98,6 @@ def main():
             world[child] = multiply(world[parent], local_matrix(nodes[child]))
             pending.append(child)
 
-    out = bytearray()
-
-    def store(payload):
-        while len(out) % 16:
-            out.append(0)
-        start = len(out)
-        out.extend(payload)
-        return [start, len(payload)]
-
-    shapes = []
     for index, node in enumerate(nodes):
         if 'mesh' not in node or 'skin' not in node:
             continue
@@ -152,7 +136,7 @@ def main():
             shape = {
                 'name': node.get('name', f'shape{index}'),
                 'material': node.get('extras', {}).get('Material Path', ''),
-                'surface': args.surface,
+                'surface': surface,
                 'desc': f'{DESC:#x}',
                 'stride': STRIDE,
                 'vertexCount': count,
@@ -168,6 +152,29 @@ def main():
                 shape['baseColour'] = store(view_bytes(image['bufferView'])[0])
             shapes.append(shape)
             print(f'{shape["name"]}: {count} vertices, {len(indices) // 3} triangles, {len(bones)} bones')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('stem')
+    parser.add_argument('parts', nargs='+', metavar='part.glb[=surface]')
+    args = parser.parse_args()
+
+    out = bytearray()
+
+    def store(payload):
+        while len(out) % 16:
+            out.append(0)
+        start = len(out)
+        out.extend(payload)
+        return [start, len(payload)]
+
+    shapes = []
+    for part in args.parts:
+        glb, _, surface = part.partition('=')
+        if surface not in ('', 'skin', 'absorbent', 'hard'):
+            raise SystemExit(f'{part}: the surface is skin, absorbent or hard')
+        cook(glb, surface or 'skin', store, shapes)
     if not shapes:
         raise SystemExit('no skinned mesh in the .glb')
     stem = Path(args.stem)

@@ -11,7 +11,7 @@ Gore Maker is the offline lab for SCISSORS' blood, wounds and gore: it draws a F
 ## Layout
 
 - `src/Actor.*`: the cooked actor file. `src/Skin.*`: the posed skin on the CPU and where a line meets it, carried into bind space. `src/Renderer.*`: the D3D11 renderer; the only file that includes SCISSORS' paint headers. `src/Images.*`: image comparison. `src/main.cpp`: the command line.
-- `tools/cook_actor.py`: turns a body's `.glb` (the NIF tool's glTF export of a body NIF) into `<name>.actor.json` and `.actor.bin`.
+- `tools/cook_actor.py`: turns body parts' `.glb` files (the NIF tool's glTF export of a body, head, hands or outfit NIF, each with what blood does on it: skin, absorbent or hard) into one `<name>.actor.json` and `.actor.bin`.
 - `tools/run_scenarios.py`: renders every scenario on the software rasteriser and compares with `tests/reference/`.
 - `scenarios/`: one JSON file per scenario (comments allowed). `tests/reference/<scenario>/`: its approved images.
 - `local/` (ignored): extracted game files, cooked actors and rendered output. Game assets never enter the repository.
