@@ -72,7 +72,9 @@ namespace gore::engine {
             loaded->posed.push_back(std::move(posed));
         }
         for(std::size_t i=0;i<scissors::wound_bones::kBones.size();++i) {
+            // The skeleton's bone, else the one a shape is skinned to by that name.
             const Bone* found=nullptr;
+            for(const auto& bone:actor.skeleton)if(!found&&_stricmp(bone.name.c_str(),scissors::wound_bones::kBones[i])==0)found=&bone;
             for(const auto& shape:actor.shapes)for(const auto& bone:shape.bones)
                 if(!found&&_stricmp(bone.name.c_str(),scissors::wound_bones::kBones[i])==0)found=&bone;
             if(!found)continue;

@@ -35,7 +35,8 @@ namespace gore {
         // A vertex as that palette poses it, the way the skinning shader does.
         [[nodiscard]] std::array<float,3> posed(const Vertex& v,const std::vector<Rows>& palette) const;
     };
-    struct Actor {std::vector<Shape> shapes;};
+    // skeleton: the race's bones in their rest pose, by name (skinToBone unused); empty when the actor was cooked without one.
+    struct Actor {std::vector<Shape> shapes;std::vector<Bone> skeleton;};
     // Throws std::runtime_error with a readable reason.
     Actor loadActor(const std::filesystem::path& json);
 }

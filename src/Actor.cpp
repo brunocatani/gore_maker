@@ -108,6 +108,10 @@ namespace gore {
             actor.shapes.push_back(std::move(shape));
         }
         if(actor.shapes.empty())throw std::runtime_error(path.string()+" holds no shape");
+        for(const auto& b:document.value("skeleton",nlohmann::json::array())) {
+            Bone bone;bone.name=b.value("name","");bone.world=b.at("world").get<Rows>();
+            actor.skeleton.push_back(std::move(bone));
+        }
         return actor;
     }
 }

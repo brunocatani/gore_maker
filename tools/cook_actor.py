@@ -1,9 +1,11 @@
 """Cook skinned body parts exported to .glb into one of the lab's actor files.
 
-Usage: python -I cook_actor.py <output stem> <part.glb>[=skin|absorbent|hard] ...
+Usage: python -I cook_actor.py <output stem> <part.glb>[=skin|absorbent|hard] ... [<skeleton.glb>=skeleton]
 
 Each .glb comes from the NIF tool's glTF export of a body, head, hands or outfit
-NIF; what follows `=` is what blood does on its shapes (skin when left out). The
+NIF; what follows `=` is what blood does on its shapes (skin when left out). A
+part marked `skeleton` is the export of the race's skeleton NIF: its bones are
+written by name, for the bones SCISSORS looks up that no shape is skinned to. The
 exporter writes the NIF's own frame scaled to metres under a root turned to
 Y-up; this script undoes the scale and ignores the root, so everything written
 is in game units in the NIF's frame.
@@ -16,6 +18,7 @@ Writes <stem>.actor.json and <stem>.actor.bin. Per skinned mesh:
 - each bone's world transform and skin-to-bone transform, 3 rows of 4 (rotation,
   then translation), row-major;
 - the base colour texture as the PNG the exporter embedded.
+And `skeleton`: every named bone's world transform in its rest pose.
 """
 import argparse
 import json
@@ -61,7 +64,7 @@ def rows_in_units(m):
             m[2][0], m[2][1], m[2][2], m[2][3] * UNITS_PER_METRE]
 
 
-def cook(glb, surface, store, shapes):
+def cook(glb, surface, store, shapes, skeleton):
     data = Path(glb).read_bytes()
     magic, version, total = struct.unpack_from('<III', data, 0)
     if magic != 0x46546C67 or version != 2 or total != len(data):
@@ -69,8 +72,11 @@ def cook(glb, surface, store, shapes):
     json_length, json_kind = struct.unpack_from('<II', data, 12)
     document = json.loads(data[20:20 + json_length])
     bin_start = 20 + json_length
-    bin_length, bin_kind = struct.unpack_from('<II', data, bin_start)
-    blob = data[bin_start + 8:bin_start + 8 + bin_length]
+    # A skeleton has no geometry, and its .glb then has no binary chunk.
+    blob = b''
+    if bin_start < len(data):
+        bin_length, bin_kind = struct.unpack_from('<II', data, bin_start)
+        blob = data[bin_start + 8:bin_start + 8 + bin_length]
 
     def view_bytes(index):
         view = document['bufferViews'][index]
@@ -98,6 +104,12 @@ def cook(glb, surface, store, shapes):
             world[child] = multiply(world[parent], local_matrix(nodes[child]))
             pending.append(child)
 
+    if surface == 'skeleton':
+        for index, node in enumerate(nodes):
+            if index in world and node.get('name'):
+                skeleton.append({'name': node['name'], 'world': rows_in_units(world[index])})
+        print(f'skeleton: {len(skeleton)} bones')
+        return
     for index, node in enumerate(nodes):
         if 'mesh' not in node or 'skin' not in node:
             continue
@@ -170,16 +182,23 @@ def main():
         return [start, len(payload)]
 
     shapes = []
+    skeleton = []
     for part in args.parts:
         glb, _, surface = part.partition('=')
-        if surface not in ('', 'skin', 'absorbent', 'hard'):
-            raise SystemExit(f'{part}: the surface is skin, absorbent or hard')
-        cook(glb, surface or 'skin', store, shapes)
+        if surface not in ('', 'skin', 'absorbent', 'hard', 'skeleton'):
+            raise SystemExit(f'{part}: the surface is skin, absorbent or hard, or the part is the skeleton')
+        cook(glb, surface or 'skin', store, shapes, skeleton)
     if not shapes:
         raise SystemExit('no skinned mesh in the .glb')
+    # A skeleton whose rest pose is not the pose the shapes are bound in would put its bones off the body.
+    rest = {bone['name'].lower(): bone['world'] for bone in skeleton}
+    apart = max((abs(bone['world'][i] - rest[bone['name'].lower()][i]) for shape in shapes for bone in shape['bones']
+                 if bone['name'].lower() in rest for i in (3, 7, 11)), default=0.0)
+    if skeleton:
+        print(f'skeleton and shape bones lie at most {apart:.2f} units apart')
     stem = Path(args.stem)
     Path(f'{stem}.actor.bin').write_bytes(out)
-    Path(f'{stem}.actor.json').write_text(json.dumps({'kind': 'gore-maker-actor', 'version': 1, 'shapes': shapes}, indent=1), encoding='ascii')
+    Path(f'{stem}.actor.json').write_text(json.dumps({'kind': 'gore-maker-actor', 'version': 1, 'shapes': shapes, 'skeleton': skeleton}, indent=1), encoding='ascii')
     print(f'wrote {stem}.actor.json and .bin ({len(out)} bytes)')
 
 
